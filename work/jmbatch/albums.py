@@ -85,7 +85,7 @@ def read_album(folder, verify=False):
     return data, entries
 
 
-def save_album(task, title, entries, emit):
+def save_album(task, title, entries, emit, *, sources_verified=False):
     output, cache = Path(task["settings"]["output"]), task_cache(task)
     final = output / f"JM{task['album_id']}-{safe_name(title)}-{uuid.uuid4().hex[:8]}"
     # A unique staging directory allows retry without removing an earlier partial.
@@ -93,10 +93,11 @@ def save_album(task, title, entries, emit):
     records = []
     chapter_count = len({entry["chapter"] for entry in entries})
     try:
-        emit(dict(type="phase", phase="verify", message="校验并保存排序图片"))
+        emit(dict(type="phase", phase="export", message="正在保存图片"))
         for entry in sorted(entries, key=lambda e: (e["chapter"], e["page"])):
             source = Path(entry["path"])
-            verify_image(source)
+            if not sources_verified:
+                verify_image(source)
             relative = image_name(entry["chapter"], entry["page"], chapter_count)
             target = staging / relative
             target.parent.mkdir(exist_ok=True)

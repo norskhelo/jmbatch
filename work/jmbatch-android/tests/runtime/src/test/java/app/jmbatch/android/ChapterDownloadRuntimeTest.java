@@ -27,6 +27,7 @@ public class ChapterDownloadRuntimeTest {
     static AtomicInteger details,requests,firstReady;
     static volatile long start,firstImageMs;
     static volatile boolean failLate;
+    static final Set<Integer> emptyChapters=new HashSet<>();
     static byte[][] jpegs;
     ChapterMergeRuntimeTest fixture;
     LibraryStore.Entry base;
@@ -46,6 +47,7 @@ public class ChapterDownloadRuntimeTest {
             if(failLate&&chapter==ORIGINAL+8)throw new IOException("synthetic chapter failure");
             Thread.sleep(chapter%4==0?32:8);
             details.incrementAndGet();
+            if(emptyChapters.contains(chapter))throw new NetworkRoutes.EmptyImagesException();
             JSONArray pages=new JSONArray().put("image.jpg");
             if(chapter==doublePageChapter)pages.put("second.jpg");
             return new JSONObject().put("images",pages);
@@ -65,6 +67,7 @@ public class ChapterDownloadRuntimeTest {
         task=fixture.store.addChapterUpdate(base,catalog,catalog.subList(ORIGINAL,catalog.size()),fixture.store.settings);
         ShadowStatFs.registerStats(fixture.store.cache(task),4000000,3000000,3000000);
         expectedPages=ADDED;doublePageChapter=-1;observed=task;details=new AtomicInteger();requests=new AtomicInteger();firstReady=new AtomicInteger();failLate=false;
+        emptyChapters.clear();
         jpegs=new byte[13][];
         for(int i=0;i<jpegs.length;i++){
             ByteArrayOutputStream data=new ByteArrayOutputStream();
@@ -88,14 +91,24 @@ public class ChapterDownloadRuntimeTest {
         System.out.println("START first_image_ms="+firstImageMs+" ready_chapters="+firstReady.get()+"/"+ADDED+" completed_pages="+task.done);
     }
     @Test public void ordinarySelectionCountsImagesAcrossOnlyTheTwoChosenChapters()throws Exception {
-        Store.Task ordinary=new Store.Task(task.id,task.settings);
         Set<String> selected=new HashSet<>(Arrays.asList(""+(FIRST+ORIGINAL),""+(FIRST+ORIGINAL+3)));
-        ordinary.selectedChapters=ChapterRules.select(task.chapterOptions,selected);
-        expectedPages=3;doublePageChapter=ORIGINAL+3;observed=ordinary;
-        ShadowStatFs.registerStats(fixture.store.cache(ordinary),4000000,3000000,3000000);
-        String uri=new Downloader(fixture.c,fixture.store,ordinary,new JmApi.Control(),"").run();
-        assertFalse(base.uri.equals(uri));assertEquals(2,firstReady.get());assertEquals(2,details.get());
-        assertEquals(3,requests.get());assertEquals(3,ordinary.total);assertEquals(3,ordinary.done);
+        expectedPages=3;doublePageChapter=ORIGINAL+3;
+        for(String format:Arrays.asList("images","pdf","zip")){
+            Store.Task ordinary=new Store.Task(task.id,task.settings);
+            ordinary.settings.format=format;ordinary.selectedChapters=ChapterRules.select(task.chapterOptions,selected);
+            observed=ordinary;details.set(0);requests.set(0);
+            ShadowStatFs.registerStats(fixture.store.cache(ordinary),4000000,3000000,3000000);
+            String uri=new Downloader(fixture.c,fixture.store,ordinary,new JmApi.Control(),"").run();
+            assertFalse(base.uri.equals(uri));assertEquals(2,firstReady.get());assertEquals(2,details.get());
+            assertEquals(3,requests.get());assertEquals(3,ordinary.total);assertEquals(3,ordinary.done);
+            File saved=AlbumStorage.local(fixture.c,Uri.parse(uri));
+            if(format.equals("pdf")){
+                String pdf=new String(Files.readAllBytes(saved.toPath()),java.nio.charset.StandardCharsets.ISO_8859_1);
+                assertTrue(pdf.contains("/Count 3 /Kids"));assertTrue(pdf.contains("/Width 20 /Height 8"));
+            }else if(format.equals("zip")){
+                try(java.util.zip.ZipFile zip=new java.util.zip.ZipFile(saved)){assertEquals(3,ArchivePages.read(zip).size());}
+            }
+        }
     }
     @Test public void metadataFailureStartsNoImageAndRetryValidatesExistingPages()throws Exception {
         failLate=true;
@@ -107,5 +120,26 @@ public class ChapterDownloadRuntimeTest {
         assertEquals(ORIGINAL,AlbumStorage.load(fixture.c,Uri.parse(base.uri)).images.size());
         assertTrue(task.resultUri.isEmpty());failLate=false;
         download();assertEquals(saved,task.cached);assertEquals(ADDED-saved,requests.get());assertEquals(ADDED,task.total);assertEquals(ADDED,task.done);
+    }
+    @Test public void emptyImageNoticeCountsOnlySelectedChaptersAndRetryReusesGoodMetadata()throws Exception {
+        Store.Task ordinary=new Store.Task(task.id,task.settings);
+        int first=ORIGINAL,second=ORIGINAL+3;
+        Set<String> selected=new HashSet<>(Arrays.asList(""+(FIRST+first),""+(FIRST+second)));
+        ordinary.selectedChapters=ChapterRules.select(task.chapterOptions,selected);
+        File cache=fixture.store.cache(ordinary);
+        ShadowStatFs.registerStats(cache,4000000,3000000,3000000);
+        emptyChapters.add(first);emptyChapters.add(second);
+        for(String message:Arrays.asList("未获取到图片，请检查网络连接后重试。","第 104 章未获取到图片，请检查网络连接后重试。")){
+            try{new Downloader(fixture.c,fixture.store,ordinary,new JmApi.Control(),"").run();fail();}
+            catch(NetworkRoutes.EmptyImagesException expected){assertEquals(message,expected.getMessage());}
+            assertEquals(0,requests.get());
+            assertFalse(new File(cache,"completed.json").exists());
+            assertFalse(new File(cache,"chapters/"+(FIRST+second)+".bin").exists());
+            emptyChapters.remove(first);
+        }
+        assertTrue(new File(cache,"chapters/"+(FIRST+first)+".bin").isFile());
+        emptyChapters.clear();details.set(0);expectedPages=2;observed=ordinary;
+        new Downloader(fixture.c,fixture.store,ordinary,new JmApi.Control(),"").run();
+        assertEquals(1,details.get());assertEquals(2,ordinary.done);
     }
 }

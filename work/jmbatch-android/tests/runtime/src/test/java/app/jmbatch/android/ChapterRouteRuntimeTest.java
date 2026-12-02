@@ -18,6 +18,8 @@ import static org.junit.Assert.*;
 @Config(manifest=Config.NONE,sdk={29,35},instrumentedPackages={"app.jmbatch.android"},shadows={ChapterRouteRuntimeTest.Transport.class})
 public class ChapterRouteRuntimeTest {
     static final AtomicInteger discoveryReads=new AtomicInteger();
+    static final Deque<Object> chapterReplies=new ArrayDeque<>();
+    static final List<String> chapterHosts=new ArrayList<>();
     static int settingsReads,albums;
     static boolean blockSaved,refuseSaved,slowBook;
     static CountDownLatch slowStarted,slowStopped,renewing,allowRenewal;
@@ -37,6 +39,7 @@ public class ChapterRouteRuntimeTest {
     }
     @Before public void reset()throws Exception {
         clearMemory();prefs().edit().clear().commit();
+        chapterReplies.clear();chapterHosts.clear();
         savedEntered=new CountDownLatch(1);savedStopped=new CountDownLatch(1);
         renewing=new CountDownLatch(1);allowRenewal=new CountDownLatch(1);holdRecovery=false;
         slowStarted=new CountDownLatch(1);slowStopped=new CountDownLatch(1);
@@ -80,6 +83,13 @@ public class ChapterRouteRuntimeTest {
 
                 return "{}";
             }
+            if(url.getPath().equals("/chapter")){
+                chapterHosts.add(url.getHost());
+                Object reply=chapterReplies.removeFirst();
+                if(reply instanceof Exception)throw (Exception)reply;
+                org.json.JSONObject chapter=new org.json.JSONObject().put("id","42").put("name","fixture").put("images",reply);
+                return envelope(chapter,headers);
+            }
             assertEquals("/album",url.getPath());albumHost=url.getHost();albums++;
             if(holdRecovery&&timeout<=5&&url.getQuery().equals("id=99"))throw new SocketTimeoutException();
             if(slowBook&&url.getQuery().equals("id=99")){
@@ -92,13 +102,42 @@ public class ChapterRouteRuntimeTest {
             if(limited)throw new JmApi.HttpError(429);
             String id=staleAlbum&&timeout<=5?"1":url.getQuery().substring(3);
             org.json.JSONObject album=new org.json.JSONObject().put("id",id).put("name","fixture");
+            return envelope(album,headers);
+        }
+        private static String envelope(org.json.JSONObject data,Map<String,String> headers)throws Exception {
             String timestamp=headers.get("tokenparam").split(",")[0];
-            return new org.json.JSONObject().put("code",200).put("data",encrypted(album.toString(),timestamp+Core.API_SECRET)).toString();
+            return new org.json.JSONObject().put("code",200).put("data",encrypted(data.toString(),timestamp+Core.API_SECRET)).toString();
         }
     }
     private ChapterUpdates.Session open(String cookie)throws Exception {
         Store.Settings settings=new Store.Settings();settings.retries=0;
         return ChapterUpdates.open(org.robolectric.RuntimeEnvironment.getApplication(),settings,cookie,new JmApi.Control());
+    }
+    private JmApi downloadApi()throws Exception {
+        Store.Settings settings=new Store.Settings();settings.retries=0;
+        JmApi api=new JmApi(settings,"",new JmApi.Control());
+        api.initialize();return api;
+    }
+    @Test public void emptyChapterRotatesBeforeRememberingRoute()throws Exception {
+        JmApi api=downloadApi();
+        chapterReplies.add(new org.json.JSONArray());
+        for(int i=0;i<2;i++)chapterReplies.add(new org.json.JSONArray().put("page.jpg"));
+        for(int i=0;i<2;i++)assertEquals(1,api.detail("chapter","42").getJSONArray("images").length());
+        assertEquals(Arrays.asList(JmApi.DEFAULT_API[0],JmApi.DEFAULT_API[1],JmApi.DEFAULT_API[1]),chapterHosts);
+    }
+    @Test public void allEmptyRoutesRemainDistinctFromNetworkAndAccessFailures()throws Exception {
+        JmApi api=downloadApi();
+        for(String ignored:JmApi.DEFAULT_API)chapterReplies.add(org.json.JSONObject.NULL);
+        try{api.detail("chapter","42");fail();}
+        catch(NetworkRoutes.EmptyImagesException expected){assertEquals("未获取到图片，请检查网络连接后重试。",expected.getMessage());}
+        assertEquals(JmApi.DEFAULT_API.length,chapterHosts.size());
+        chapterReplies.add(new SocketTimeoutException());
+        for(int i=1;i<JmApi.DEFAULT_API.length;i++)chapterReplies.add(new org.json.JSONArray());
+        try{api.detail("chapter","42");fail();}
+        catch(NetworkRoutes.Exhausted expected){assertTrue(expected.getMessage().contains("超时"));}
+        chapterReplies.add(new org.json.JSONArray());chapterReplies.add(new JmApi.HttpError(403));
+        try{api.detail("chapter","42");fail();}
+        catch(JmApi.HttpError expected){assertEquals(403,expected.code);}
     }
     @Test public void slowPrimaryDiscoveryDoesNotBlockAWorkingBackup()throws Exception {
         race=true;assertEquals("42",open("").get("42").get(0).id);

@@ -5,10 +5,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 from chapters import ChapterChoiceRequired, resolve_chapters, select_chapters
-from core import Settings, Task, task_cache
+from core import Settings, Task, explain_error, task_cache
 from diagnostics import FixtureClient
 from download_covers import cover_source
 from engine import Engine, WorkerState
+from network_routes import EmptyImageList
 from worker import run_download, worker_entry
 
 CATALOG = [dict(id='800001', number=1, title='One'), dict(id='800002', number=2, title='Two')]
@@ -80,6 +81,51 @@ class ChapterTests(unittest.TestCase):
         saved=[CATALOG[1]]
         self.assertEqual(resolve_chapters(CATALOG[::-1],saved,True),saved)
         with self.assertRaises(ValueError):resolve_chapters(CATALOG[:1],saved,True)
+
+    def test_empty_selected_task_and_partial_chapter_use_the_correct_scope(self):
+        task = self.task('zip')
+        task['selected_chapters'] = CATALOG
+        cache = task_cache(task)
+        client = FixtureClient()
+        empty = {c['id'] for c in CATALOG}
+        calls = []
+        def fetch(photo):
+            if photo.page_arr is not None and photo.data_original_domain is not None:
+                return
+            calls.append(photo.id)
+            if photo.id in empty:
+                raise EmptyImageList()
+            FixtureClient.check_photo(client, photo)
+        client.check_photo = fetch
+        for recovered, message in [
+            (None, "未获取到图片，请检查网络连接后重试。"),
+            ('800001', "第 2 章未获取到图片，请检查网络连接后重试。"),
+        ]:
+            empty.discard(recovered)
+            with self.assertRaises(EmptyImageList) as caught:
+                run_download(task, '', lambda e: None, lambda: client)
+            self.assertEqual(explain_error(caught.exception), message)
+            self.assertFalse((cache / 'completed.json').exists())
+            self.assertFalse((cache / 'chapters/800002.json').exists())
+        empty.clear()
+        calls.clear()
+        events = []
+        run_download(task, '', events.append, lambda: client)
+        self.assertEqual(calls, ['800002'])
+        self.assertEqual(events[-1]['total'], 5)
+        self.assertFalse(any(e.get('phase') == 'verify' for e in events))
+
+    def test_unselected_images_do_not_count_towards_an_empty_task(self):
+        task = self.task()
+        task['selected_chapters'] = [CATALOG[1]]
+        client = FixtureClient()
+        def empty(photo):
+            self.assertEqual(photo.id, '800002')
+            photo.page_arr = []
+        client.check_photo = empty
+        with self.assertRaises(EmptyImageList) as caught:
+            run_download(task, '', lambda e: None, lambda: client)
+        self.assertEqual(explain_error(caught.exception), "未获取到图片，请检查网络连接后重试。")
     def test_invalid_or_empty_choices(self):
         for ids in ([],['missing']):
             with self.assertRaises(ValueError):select_chapters(CATALOG,ids)

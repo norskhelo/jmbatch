@@ -47,7 +47,7 @@ public class DocumentsContract {public static boolean deleteDocument(ContentReso
 'app/jmbatch/android/Core.java':'package app.jmbatch.android;public class Core {public static String error(Throwable e,String cookie){return e.toString();}}',
 'app/jmbatch/android/ChapterRules.java':'package app.jmbatch.android;import java.util.*;public class ChapterRules {public static class ChoiceRequired extends Exception {public List<Object> chapters=new ArrayList<>();}}',
 'app/jmbatch/android/LibraryStore.java':'''package app.jmbatch.android;import android.content.*;import java.util.*;public class LibraryStore {public static int synced;public static LibraryStore get(Context c){return new LibraryStore();}public void sync(List<Store.Task> t){synced++;}}''',
-'app/jmbatch/android/JmApi.java':'''package app.jmbatch.android;import java.util.concurrent.atomic.*;import java.util.function.*;public class JmApi {public static class Control {public volatile String stop="",stage="download";public volatile long lastData=android.os.SystemClock.elapsedRealtime();public AtomicLong bytes=new AtomicLong(),savedBytes=new AtomicLong();public boolean networkStalled(long n,long t){return false;}public Consumer<String> routeMessage;public void cancel(String s){stop=s;}}}''',
+'app/jmbatch/android/JmApi.java':'''package app.jmbatch.android;import java.io.IOException;import java.util.concurrent.atomic.*;import java.util.function.*;public class JmApi {public static class Control {public volatile String stop="",stage="download";public volatile long lastData=android.os.SystemClock.elapsedRealtime();public AtomicLong bytes=new AtomicLong(),savedBytes=new AtomicLong();public boolean networkStalled(long n,long t){return false;}public Consumer<String> routeMessage;public interface RateLimit{void acquire(int bytes)throws IOException;}public RateLimit rateLimit;public void check()throws IOException{if(!stop.isEmpty())throw new IOException(stop);}public void cancel(String s){stop=s;}}}''',
 'app/jmbatch/android/AlbumStorage.java':'''package app.jmbatch.android;import android.content.*;import android.net.*;import java.io.*;
 public class AlbumStorage {public static File root(Context c){return new File(Context.home,"exports");}public static File local(Context c,Uri u)throws IOException {if(u.toString().startsWith("saf:"))return null;File f=new File(u.toString());if(!f.getCanonicalPath().startsWith(root(c).getCanonicalPath()+File.separator))throw new IOException("outside");return f;}public static void forget(Context c,Uri u){} }''',
 'app/jmbatch/android/Store.java':'''package app.jmbatch.android;import android.content.*;import java.io.*;import java.util.*;import java.util.concurrent.*;
@@ -56,16 +56,20 @@ public class Store {
  public Store(Context c){context=c;}public static Store get(Context c){if(instance==null)instance=new Store(c);return instance;}
  public synchronized List<Task> snapshot(){return new ArrayList<>(tasks);}public synchronized void save()throws IOException {saved=new ArrayList<>();for(Task t:tasks)saved.add(t.key);}
  public synchronized Task next(){for(Task t:tasks)if(t.status.equals("queued")&&!activeKeys.contains(t.key))return t;return null;}
+ public synchronized boolean hasQueuedTasks(){return tasks.stream().anyMatch(t->t.status.equals("queued"));}
+ public boolean globalFileOperation(){return libraryBusy;}public boolean fileBlocked(Task task){return libraryBusy;}
  public void resume(){for(Task t:tasks)if(t.status.equals("paused"))t.status="queued";}public void pauseQueued(){pauseQueuedOnly();}public void pauseQueuedOnly(){for(Task t:tasks)if(t.status.equals("queued"))t.status="paused";}
- public static class Settings {public int concurrentTasks=2,timeout=1,stall=30,retries=0,maxResets=0,window=30,slowKB=0;public boolean autoReset=false;}
- public static class Task {public String key=UUID.randomUUID().toString(),id="123456";public volatile String status="queued",phase="",error="",stage="",resultUri="",cleanupUri="",cleanupNote="";public volatile boolean discardRequested;public int done,total,cached,resets;public long speed,bytes,resultBytes,downloadStarted,elapsed;public Settings settings=new Settings();public List<Object> chapterOptions;public String progressText(){return "";}public String etaText(){return "";}}
+ public static class Settings {public int concurrentTasks=2,timeout=1,stall=30,retries=0,maxResets=0,window=30,slowKB=0,downloadLimitKB=0;public boolean autoReset=false;}
+ public static class Task {public String key=UUID.randomUUID().toString(),id="123456",updateParent="";public volatile String status="queued",phase="",error="",stage="",resultUri="",cleanupUri="",cleanupNote="";public volatile boolean discardRequested;public int done,total,cached,resets;public long speed,bytes,resultBytes,downloadStarted,elapsed;public Settings settings=new Settings();public List<Object> chapterOptions;public String progressText(){return "";}public String etaText(){return "";}}
 }''',
 'app/jmbatch/android/Downloader.java':'''package app.jmbatch.android;import android.content.*;import java.io.*;import java.nio.file.*;import java.util.*;import java.util.concurrent.*;
 public class Downloader {
- public static final Set<String> entered=ConcurrentHashMap.newKeySet(),release=ConcurrentHashMap.newKeySet();public static volatile boolean publish;
+ public static final Set<String> entered=ConcurrentHashMap.newKeySet(),release=ConcurrentHashMap.newKeySet();public static volatile boolean publish;public static volatile String emptyKey="";
  final Store store;final Store.Task task;final JmApi.Control control;
  public Downloader(Context c,Store s,Store.Task t,JmApi.Control a,String cookie){store=s;task=t;control=a;}
- public String run()throws Exception {File cache=new File(store.context.getFilesDir(),"work/"+task.key);cache.mkdirs();Files.write(new File(cache,"image.jpg").toPath(),new byte[]{1,2});entered.add(task.key);while(!release.contains(task.key))Thread.sleep(5);if(!publish&&!control.stop.isEmpty())throw new IOException("cancel");File file=new File(AlbumStorage.root(store.context),task.key+".zip");file.getParentFile().mkdirs();Files.write(file.toPath(),new byte[]{3,4});task.cleanupUri=file.toString();return file.toString();}
+ public String run()throws Exception {
+  if(task.key.equals(emptyKey))throw new NetworkRoutes.EmptyImagesException();
+  File cache=new File(store.context.getFilesDir(),"work/"+task.key);cache.mkdirs();Files.write(new File(cache,"image.jpg").toPath(),new byte[]{1,2});entered.add(task.key);while(!release.contains(task.key))Thread.sleep(5);if(!publish&&!control.stop.isEmpty())throw new IOException("cancel");File file=new File(AlbumStorage.root(store.context),task.key+".zip");file.getParentFile().mkdirs();Files.write(file.toPath(),new byte[]{3,4});task.cleanupUri=file.toString();return file.toString();}
 }''',
 'app/jmbatch/android/CancelServiceTest.java':'''package app.jmbatch.android;
 import android.os.*;import android.content.*;import java.io.*;import java.nio.file.*;import java.util.*;import java.util.concurrent.*;import java.util.function.*;
@@ -94,6 +98,9 @@ public class CancelServiceTest {
    // Restored intent with no active worker can be finished idempotently.
    Store.Task restored=new Store.Task();restored.discardRequested=true;restored.status="cancelling";s.tasks.add(restored);File restoredFile=cache(s,restored);cancel(service,restored);until(()->!s.snapshot().contains(restored));check(!restoredFile.exists());
    check(keep.exists());check(s.cleanupNotice.contains("记录已删除"));
+   Store.Task empty=new Store.Task();Downloader.emptyKey=empty.key;s.tasks.add(empty);
+   service.onStartCommand(new Intent().setAction(DownloadService.START),0,1);until(()->empty.status.equals("failed"));
+   check(empty.error.equals("未获取到图片，请检查网络连接后重试。"));check(empty.resultUri.isEmpty());
    // WorkerDrain retains ownership through interruption until the child really exits.
    ExecutorService child=Executors.newSingleThreadExecutor();CountDownLatch entered=new CountDownLatch(1),finish=new CountDownLatch(1);child.submit(()->{entered.countDown();while(finish.getCount()>0){try{finish.await();}catch(InterruptedException ignored){}}});check(entered.await(2,TimeUnit.SECONDS));child.shutdownNow();Thread drain=new Thread(()->WorkerDrain.await(child));drain.start();drain.interrupt();Thread.sleep(50);check(drain.isAlive());finish.countDown();drain.join(2000);check(!drain.isAlive());check(drain.isInterrupted());
    System.out.println("CancelServiceTest: "+checks+" checks passed");
@@ -104,7 +111,7 @@ public class CancelServiceTest {
 paths=[]
 for name,source in sources.items():
     p=work/'stubs'/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_text(source,encoding='utf-8');paths.append(p)
-paths += [root/'app/src/main/java/app/jmbatch/android'/f'{name}.java' for name in ('DownloadService','DownloadPool','CacheCleanup','CancelledTaskCleanup','DownloadDisplay','WorkerDrain','RealtimeSpeed')]
+paths += [root/'app/src/main/java/app/jmbatch/android'/f'{name}.java' for name in ('DownloadService','DownloadPool','DownloadRate','CacheCleanup','CancelledTaskCleanup','DownloadDisplay','WorkerDrain','RealtimeSpeed','NetworkRoutes','DnsWire','FallbackDns','OriginTls')]
 out=work/'classes';out.mkdir(exist_ok=True)
 subprocess.run([str(jdk/'bin/javac.exe'),'-encoding','UTF-8','-d',str(out),*map(str,paths)],check=True)
 subprocess.run([str(jdk/'bin/java.exe'),'-cp',str(out),'app.jmbatch.android.CancelServiceTest',str(work/'data')],check=True)

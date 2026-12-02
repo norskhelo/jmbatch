@@ -274,28 +274,42 @@ public final class JmApi {
         WrongAlbum(){super("服务器返回了不同编号，可能需要有效 Cookie；已停止以免下载错误内容");}
     }
     public JSONObject detail(String type, String id) throws Exception {
-        String[] reply = rawApi("/" + type + "?id=" + id, false);
-        JSONObject envelope = parseJson(reply[0]);
+        return requestApi("/" + type + "?id=" + id, false, (body, ts) -> readDetail(type, id, body, ts));
+    }
+
+    private JSONObject readDetail(String type, String id, String body, String ts) throws Exception {
+        JSONObject envelope = parseJson(body);
         if(quickCatalog&&envelope.optInt("code")==401)throw new HttpError(401);
         if (envelope.optInt("code", 0) != 200) throw new IOException("API " + envelope.optInt("code") + "：" + envelope.optString("errorMsg", "编号不存在、无权限或服务端异常"));
         Object encoded = envelope.opt("data");
         if (!(encoded instanceof String) || ((String)encoded).isEmpty()) throw new IOException("编号不存在或当前账号不可访问：" + id);
-        JSONObject data = new JSONObject(Core.decrypt((String)encoded, reply[1], Core.API_SECRET));
+        JSONObject data = new JSONObject(Core.decrypt((String)encoded, ts, Core.API_SECRET));
         if (!data.has("name")) throw new IOException("编号没有可下载内容：" + id);
         if (!id.equals(data.optString("id", id))) throw new WrongAlbum();
+        if ("chapter".equals(type) && (data.isNull("images") || data.getJSONArray("images").length() == 0))
+            throw new NetworkRoutes.EmptyImagesException();
         control.lastData = SystemClock.elapsedRealtime();
         return data;
     }
 
     public long scramble(String chapterId) throws Exception {
-        String[] reply = rawApi("/chapter_view_template?id=" + chapterId + "&mode=vertical&page=0&app_img_shunt=1&express=off&v=" + System.currentTimeMillis()/1000, true);
-        Matcher match = Pattern.compile("(?:var\\s+)?scramble_id\\s*=\\s*['\"]?([0-9]+)").matcher(reply[0]);
+        String reply = rawApi("/chapter_view_template?id=" + chapterId + "&mode=vertical&page=0&app_img_shunt=1&express=off&v=" + System.currentTimeMillis()/1000, true);
+        Matcher match = Pattern.compile("(?:var\\s+)?scramble_id\\s*=\\s*['\"]?([0-9]+)").matcher(reply);
         if (!match.find()) throw new IOException("无法取得图片解码参数；请检查登录权限或接口是否变化。未生成可能乱码的图片。");
         control.lastData = SystemClock.elapsedRealtime();
         return Long.parseLong(match.group(1));
     }
 
-    private String[] rawApi(String path, boolean content) throws Exception {
+    private interface ApiReader<T> { T read(String body, String timestamp) throws Exception; }
+
+    private String rawApi(String path, boolean content) throws Exception {
+        return requestApi(path, content, (body, ts) -> {
+            if (!content) parseJson(body);
+            return body;
+        });
+    }
+
+    private <T> T requestApi(String path, boolean content, ApiReader<T> reader) throws Exception {
         List<String> routes=new ArrayList<>(domains);
         Collections.rotate(routes,-preferred);
         if(quickCatalog)routes=routes.subList(0,Math.min(2,routes.size()));
@@ -307,10 +321,12 @@ public final class JmApi {
                 headers.put("token",Core.md5(ts+(content?Core.CONTENT_SECRET:Core.API_SECRET)));
                 headers.put("tokenparam",ts+","+Core.APP_VERSION);
                 String body=text("https://"+host+path,headers,true,timeout);
-                if(!content)try{parseJson(body);}catch(JSONException invalid){throw new NetworkRoutes.BadResponse();}
-                preferred=domains.indexOf(host);return new String[]{body,ts};
+                T result;
+                try { result=reader.read(body,ts); }
+                catch(JSONException invalid) { throw new NetworkRoutes.BadResponse(); }
+                preferred=domains.indexOf(host);return result;
             },control::check,control.routeMessage::accept);
-        } catch(NetworkRoutes.Exhausted error) {
+        } catch(NetworkRoutes.Exhausted | NetworkRoutes.EmptyImagesException error) {
             // Fetch a fresh list on the next task/retry instead of reusing failed discovery forever.
             if(!quickCatalog)rememberedRoutes.compareAndSet(sessionRoutes,null);throw error;
         }

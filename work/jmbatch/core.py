@@ -11,7 +11,9 @@ import zipfile
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-VERSION = "1.0.0"
+from network_routes import EmptyImageList
+
+VERSION = "1.0.1"
 ZIP_LAYOUT_VERSION = 3
 MAX_TASKS = 2000
 
@@ -135,6 +137,8 @@ def sanitize_error(value: str, cookie: str = "") -> str:
 
 def explain_error(exc: Exception, cookie: str = "") -> str:
     raw = sanitize_error(str(exc), cookie)
+    if isinstance(exc, EmptyImageList):
+        return raw
     name = type(exc).__name__
     lower = (name + " " + raw).lower()
     if "所有可用线路均失败" in raw:
@@ -217,7 +221,7 @@ def clean_cache(task: dict):
         shutil.rmtree(target)
 
 
-def export_images(task: dict, title: str, entries: list[dict], emit) -> Path:
+def export_images(task: dict, title: str, entries: list[dict], emit, *, sources_verified=False) -> Path:
     """Entries are ordered by chapter and page; output commit follows validation."""
     import img2pdf
     from pypdf import PdfReader
@@ -230,10 +234,11 @@ def export_images(task: dict, title: str, entries: list[dict], emit) -> Path:
     paths = [Path(e["path"]) for e in entries]
     if len({str(p.resolve()) for p in paths}) != len(paths):
         raise ValueError("检测到重复图片路径，拒绝生成可能缺页的文件。")
-    emit({"type": "phase", "phase": "verify", "message": "正在校验图片完整性"})
-    for n, path in enumerate(paths, 1):
-        verify_image(path)
-        emit({"type": "export_progress", "message": f"校验图片 {n}/{len(paths)}"})
+    if not sources_verified:
+        emit({"type": "phase", "phase": "verify", "message": "正在校验图片完整性"})
+        for n, path in enumerate(paths, 1):
+            verify_image(path)
+            emit({"type": "export_progress", "message": f"校验图片 {n}/{len(paths)}"})
     need = int(sum(p.stat().st_size for p in paths) * 1.2) + 64 * 1024 ** 2
     if shutil.disk_usage(output).free < need:
         raise OSError(28, f"导出需要至少约 {need // 1024 ** 2} MB 可用空间。")

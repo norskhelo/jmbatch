@@ -13,6 +13,7 @@ public final class ChapterMetadata {
     public static final long TTL=24*60*60*1000L;
     private static final int MAGIC=0x4a4d4301;
     public interface Check { void run() throws Exception; }
+    /** A null result means every attempted route returned an empty image list. */
     public interface Fetch { Detail get(String id) throws Exception; }
     public interface Progress { void update(int done,int total,int cached) throws Exception; }
     public static final class UnstoppedWorkers extends IOException {
@@ -98,10 +99,14 @@ public final class ChapterMetadata {
                     Throwable cause=error.getCause();if(cause instanceof Exception)throw (Exception)cause;
                     if(cause instanceof Error)throw (Error)cause;throw new IOException("章节读取异常",cause);
                 }
-                check.run();pages+=result.detail.images.size();
-                if(pages>20000)throw new IOException("单本超过 20000 张图片，请拆分任务");
-                if(result.cached)cached++;else cache.write(result.id,result.detail,System.currentTimeMillis());
-                values.put(result.id,result.detail);progress.update(++done,ids.size(),cached);
+                check.run();
+                if(result.detail!=null){
+                    pages+=result.detail.images.size();
+                    if(pages>20000)throw new IOException("单本超过 20000 张图片，请拆分任务");
+                    if(result.cached)cached++;else cache.write(result.id,result.detail,System.currentTimeMillis());
+                    values.put(result.id,result.detail);
+                }
+                progress.update(++done,ids.size(),cached);
                 if(next<ids.size())completion.submit(readChapter(ids.get(next++),cache,fetch,check));
             }
             check.run();success=true;

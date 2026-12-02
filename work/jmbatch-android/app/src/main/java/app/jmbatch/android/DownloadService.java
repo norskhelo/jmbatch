@@ -189,7 +189,10 @@ public final class DownloadService extends Service {
                             continue;
                         }
                         task.phase="下载失败，点击任务重试";
-                        task.error=error instanceof OutOfMemoryError?"手机内存不足，缓存已保留。请减少同时下载任务数或图片线程后重试。":Core.error(error,store.cookie);task.status="failed";break;
+                        if(error instanceof NetworkRoutes.EmptyImagesException)task.error=error.getMessage();
+                        else if(error instanceof OutOfMemoryError)task.error="手机内存不足，缓存已保留。请减少同时下载任务数或图片线程后重试。";
+                        else task.error=Core.error(error,store.cookie);
+                        task.status="failed";break;
                     }finally{task.elapsed=SystemClock.elapsedRealtime()-begin;task.speed=0;saveQuietly();}
                 }
             }catch(Throwable error){

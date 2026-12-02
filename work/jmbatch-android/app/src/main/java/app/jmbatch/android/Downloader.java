@@ -51,7 +51,7 @@ public final class Downloader {
                 if (finished.optBoolean("numericFilename", false) != task.settings.numericFilename ||
                     (task.settings.format.equals("zip") && finished.optInt("zipLayoutVersion", 0) != Core.ZIP_LAYOUT_VERSION)) throw new IOException("导出设置已变化");
                 try (InputStream input = context.getContentResolver().openInputStream(uri)) {
-                    if (input != null && input.read() >= 0) {
+                    if (finished.optInt("images") > 0 && input != null && input.read() >= 0) {
                         task.total = task.done = finished.getInt("images");
                         task.resultBytes = finished.optLong("resultBytes");
                         if (task.resultBytes <= 0) {
@@ -84,8 +84,10 @@ public final class Downloader {
                 control.check();if(scramble<0)scramble=api.scramble(id);return scramble;
             }
             public ChapterMetadata.Detail get(String id)throws Exception{
-                JSONObject detail=api.detail("chapter",id);JSONArray array=detail.optJSONArray("images");
-                if(array==null||array.length()==0)throw new IOException("章节没有图片，可能需要登录");
+                JSONObject chapter;
+                try { chapter=api.detail("chapter",id); }
+                catch(NetworkRoutes.EmptyImagesException empty) { return null; }
+                JSONArray array=chapter.getJSONArray("images");
                 List<String> images=new ArrayList<>();for(int p=0;p<array.length();p++)images.add(array.getString(p));
                 return new ChapterMetadata.Detail(images,decodeParameter(id));
             }
@@ -98,6 +100,9 @@ public final class Downloader {
         }catch(ChapterMetadata.UnstoppedWorkers error){
             control.cancel("FATAL");task.phase="等待旧章节线程退出后处理任务";error.awaitStopped();throw error;
         }
+        if(details.stream().allMatch(Objects::isNull))throw new NetworkRoutes.EmptyImagesException();
+        int missing=details.indexOf(null);
+        if(missing>=0)throw new NetworkRoutes.EmptyImagesException(chosen.get(missing).number);
         List<ImageJob> jobs=new ArrayList<>();
         for(int i=0;i<chosen.size();i++){
             control.check();
@@ -119,17 +124,11 @@ public final class Downloader {
             error->!(error instanceof NetworkRoutes.HttpFailure && ((NetworkRoutes.HttpFailure)error).code<500)
                 && !String.valueOf(error.getMessage()).contains("存储空间不足") && !String.valueOf(error.getMessage()).contains("解码内存"));
         if (task.done != task.total) throw new IOException("图片不完整：" + task.done + "/" + task.total + "，未生成完整文件");
-        task.stage = control.stage = "verify"; task.phase = "校验图片 0/"+jobs.size();
-        List<Core.Page> pages = new ArrayList<>(); long totalSize = 0;
-        for (ImageJob job : jobs) {
-            control.check(); BitmapFactory.Options bounds = dimensions(job.target);
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw new IOException("图片损坏：第 " + job.chapter + " 章第 " + job.page + " 张");
-            pages.add(new Core.Page(job.target, bounds.outWidth, bounds.outHeight)); totalSize += job.target.length();
-            task.phase="校验图片 "+pages.size()+"/"+jobs.size();
-        }
+        task.stage = control.stage = "export";
+        long totalSize = task.imageBytes;
         checkSpace(totalSize + 64L*1024*1024);
         if(!task.updateParent.isEmpty()){
-            task.stage=control.stage="export";task.phase="正在合并到原漫画";
+            task.phase="正在合并到原漫画";
             List<AlbumStorage.Image> addition=new ArrayList<>();
             for(ImageJob job:jobs)addition.add(new AlbumStorage.Image(job.chapter,job.page,Uri.fromFile(job.target),job.target.length(),job.target.getName()));
             String merged=ChapterMerge.download(store,task,addition,control::check);
@@ -153,9 +152,15 @@ public final class Downloader {
             cleanImageCache();
             return uri;
         }
-        task.stage = control.stage = "export";
         File partial = new File(cache, "export.partial." + task.settings.format);
         if (task.settings.format.equals("pdf")) {
+            task.phase = "正在生成 PDF";
+            List<Core.Page> pages = new ArrayList<>();
+            for (ImageJob job : jobs) {
+                control.check();
+                BitmapFactory.Options bounds = dimensions(job.target);
+                pages.add(new Core.Page(job.target, bounds.outWidth, bounds.outHeight));
+            }
             Core.writePdf(partial, pages, (n, total) -> { control.check(); task.phase = "生成 PDF " + n + "/" + total; });
             verifyPdf(partial);
         } else {

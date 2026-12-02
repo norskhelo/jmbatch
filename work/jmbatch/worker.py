@@ -50,7 +50,7 @@ def run_download(task: dict, cookie: str, emit, client_factory=None):
         output_event(event)
 
     import jmcomic
-    from network_routes import HttpFailure, make_strategy
+    from network_routes import EmptyImageList, HttpFailure, make_strategy
     rate = None
     if task.get('_rate_path'):
         from download_rate import DownloadRate
@@ -101,6 +101,7 @@ def run_download(task: dict, cookie: str, emit, client_factory=None):
                 return
         if (artifact.is_file() and artifact.parent.resolve() == output.resolve()
                 and settings.format != "images"
+                and type(completed.get("images")) is int and completed["images"] > 0
                 and completed.get("numeric_filename", False) == settings.numeric_filename
                 and (settings.format != "zip" or completed.get("zip_layout_version", 0) == ZIP_LAYOUT_VERSION)):
             if artifact.suffix == ".pdf":
@@ -166,10 +167,12 @@ def run_download(task: dict, cookie: str, emit, client_factory=None):
                     lambda done, total, cached: emit({'type': 'metadata',
                         'message': f'读取所选章节 {done}/{total}（复用 {cached} 章，最多 {settings.chapter_workers} 章并行）'}),
                     workers=settings.chapter_workers)
+            if not any(len(photo) for photo in photos):
+                raise EmptyImageList()
             for item, photo in zip(chosen, photos):
                 index = item["number"]
                 if len(photo) == 0:
-                    raise ValueError(f"第 {index} 章没有图片，可能是访问权限或服务端数据异常。")
+                    raise EmptyImageList(index)
                 self.chapter_numbers[str(photo.id)] = index
                 self.expected_chapters[index] = len(photo)
                 self.expected += len(photo)
@@ -314,9 +317,9 @@ def run_download(task: dict, cookie: str, emit, client_factory=None):
             raise ValueError(f"第 {chapter} 章存在缺页或重复页，未生成完整文件。")
     if settings.format == "images":
         from albums import save_album
-        final, result_size = save_album(task, album.name, entries, emit)
+        final, result_size = save_album(task, album.name, entries, emit, sources_verified=True)
     else:
-        final = export_images(task, album.name, entries, emit)
+        final = export_images(task, album.name, entries, emit, sources_verified=True)
         result_size = final.stat().st_size
     finish(final, len(entries), result_size, entries)
 

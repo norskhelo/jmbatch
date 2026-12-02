@@ -53,7 +53,7 @@ def run(directory):
             state.phase = phase
             application.render()
             root.update()
-            assert '实时速度' in application.speed_text.get()
+            assert '下载总速度' in application.speed_text.get()
             assert '4.0 KB/s' in application.speed_text.get(), application.speed_text.get()
         display.speed = 0
         application.render()

@@ -63,7 +63,7 @@ def eta_text(status, stage, done, total, cached, elapsed, speed, now=None):
     if stage == "cache":
         return "正在校验已有图片，完成后继续下载"
     if total > 0 and done >= total or stage in ("verify", "export"):
-        return "正在校验 / 导出，预计完成时间待定"
+        return "正在导出文件，预计完成时间待定"
     if stage == "page_retry":
         return "正在重试失败页，预计完成时间待定"
     if stage != "download" or done <= cached or total <= 0 or elapsed <= 0 or speed <= 0:

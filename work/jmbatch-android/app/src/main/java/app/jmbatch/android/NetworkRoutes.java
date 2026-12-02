@@ -13,6 +13,11 @@ public final class NetworkRoutes {
     }
     public static class BadResponse extends IOException { public BadResponse(){super("响应为空或格式异常");} }
     public static class Exhausted extends IOException { Exhausted(String message){super(message);} }
+    static final class EmptyImagesException extends IOException {
+        EmptyImagesException() { this(""); }
+        EmptyImagesException(int chapter) { this("第 " + chapter + " 章"); }
+        private EmptyImagesException(String prefix) { super(prefix + "未获取到图片，请检查网络连接后重试。"); }
+    }
     public interface Request<T> { T call(String host) throws Exception; }
     public interface Check { void run() throws Exception; }
     public interface Notice { void show(String message); }
@@ -38,6 +43,7 @@ public final class NetworkRoutes {
         for(int i=0;error!=null&&i<8;i++,error=error.getCause()) {
             chain.add(error);
             if(error instanceof HttpFailure)return "http";
+            if(error instanceof EmptyImagesException)return "empty_images";
         }
         for(Throwable cause:chain)if(cause instanceof SSLException)return "tls";
         for(Throwable cause:chain) {
@@ -76,18 +82,24 @@ public final class NetworkRoutes {
             case "tls":return "HTTPS 握手或证书校验失败（未关闭校验）";
             case "http":return new HttpFailure(httpFailure(error).code).getMessage();
             case "response":return "服务器响应为空、不完整或格式异常";
+            case "empty_images":return "该线路未返回图片";
             default:return "请求失败";
         }
     }
     public static <T> T run(List<String> hosts,int retries,String stage,Request<T> request,Check check,Notice notice)throws Exception {
         LinkedHashMap<String,String> reasons=new LinkedHashMap<>();Map<String,Integer> counts=new HashMap<>();
         Set<String> skip=new HashSet<>();int budget=hosts.size()+Math.max(0,Math.min(5,retries)), attempts=0;
+        int emptyReplies=0;
+        boolean previousEmpty=false;
         while(attempts<budget) {
             boolean tried=false;
             for(String host:hosts) {
                 if(attempts>=budget)break;if(skip.contains(host))continue;
                 check.run();tried=true;attempts++;
-                if(attempts>1)notice.show(stage+"：切换/重试线路 "+host+"（请求 "+attempts+"/"+budget+"）");
+                if(attempts>1){
+                    String action=previousEmpty?"线路未返回图片，正在尝试线路":stage+"：切换/重试线路";
+                    notice.show(action+" "+host+"（请求 "+attempts+"/"+budget+"）");
+                }
                 try {return request.call(host);}
                 catch(Exception error) {
                     check.run();String kind=kind(error);
@@ -96,13 +108,18 @@ public final class NetworkRoutes {
                     if(http!=null) {
                         if(http.code<500)throw http;
                     }
-                    reasons.put(host,reason(error));counts.put(host,counts.getOrDefault(host,0)+1);
+                    previousEmpty=kind.equals("empty_images");
+                    if(previousEmpty)emptyReplies++;
+                    if(!previousEmpty||!reasons.containsKey(host))reasons.put(host,reason(error));
+                    counts.put(host,counts.getOrDefault(host,0)+1);
                     if(Arrays.asList("address","dns","tls","connect","permission","refused","unreachable").contains(kind))skip.add(host);
                 }
             }
             if(!tried)break;
         }
-        check.run();StringBuilder report=new StringBuilder(stage+"：所有可用线路均失败（"+reasons.size()+" 条，"+attempts+" 次请求）。\n");
+        check.run();
+        if(attempts>0&&emptyReplies==attempts)throw new EmptyImagesException();
+        StringBuilder report=new StringBuilder(stage+"：所有可用线路均失败（"+reasons.size()+" 条，"+attempts+" 次请求）。\n");
         for(String host:reasons.keySet())report.append(host).append(" ×").append(counts.get(host)).append("：").append(reasons.get(host)).append('\n');
         report.append("请检查应用联网权限，切换 Wi-Fi/移动数据对比，并核对私人 DNS、代理及过滤设置。仅凭此错误不能确定是机型故障；重试保留已下载图片。");
         throw new Exhausted(report.toString());

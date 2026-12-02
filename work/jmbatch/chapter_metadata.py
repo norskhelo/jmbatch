@@ -6,6 +6,7 @@ import re
 import time
 
 from core import atomic_json
+from network_routes import EmptyImageList
 
 DEFAULT_WORKERS = 4
 MAX_WORKERS = 8
@@ -95,13 +96,22 @@ def hydrate(photos, cache, fetch, progress, workers=DEFAULT_WORKERS):
     if not missing:
         return cached
 
+    def fetch_pages(photo):
+        try:
+            fetch(photo)
+        except EmptyImageList:
+            photo.page_arr = []
+
     def commit(photo):
         nonlocal done
-        cache.write(photo)
+        if photo.page_arr is None:
+            photo.page_arr = []
+        if photo.page_arr != []:
+            cache.write(photo)
         done += 1
         progress(done, len(photos), cached)
 
-    fetch(missing[0])
+    fetch_pages(missing[0])
     commit(missing[0])
     remaining = iter(missing[1:])
     with ThreadPoolExecutor(max_workers=workers, thread_name_prefix='chapter') as pool:
@@ -110,7 +120,7 @@ def hydrate(photos, cache, fetch, progress, workers=DEFAULT_WORKERS):
         def submit():
             photo = next(remaining, None)
             if photo is not None:
-                pending[pool.submit(fetch, photo)] = photo
+                pending[pool.submit(fetch_pages, photo)] = photo
 
         for _ in range(workers):
             submit()

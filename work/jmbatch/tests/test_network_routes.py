@@ -1,3 +1,5 @@
+import base64
+import json
 import socket
 import ssl
 import unittest
@@ -5,7 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
-from network_routes import (BadResponse, HttpFailure, RoutesExhausted, failure_kind,
+from network_routes import (BadResponse, EmptyImageList, HttpFailure, RoutesExhausted, failure_kind,
                             merge_hosts, make_strategy, run_routes)
 
 
@@ -137,6 +139,45 @@ class RouteTests(unittest.TestCase):
         with patch.object(JmModuleConfig, "DOMAIN_IMAGE_LIST", ["backup.example"]):
             strategy(client, request, "https://image.example/media/00001.jpg?q=1", True)
         self.assertEqual(urls, ["https://image.example/media/00001.jpg?q=1", "https://backup.example/media/00001.jpg?q=1"])
+
+    def test_chapter_reply_is_checked_before_remembering_the_host(self):
+        from Crypto.Cipher import AES
+        from Crypto.Util.Padding import pad
+        from jmcomic import JmApiClient, JmCryptoTool, JmMagicConstants, JmModuleConfig
+        routes = ["a.example", "b.example"]
+        calls = []
+        def get(url, headers, **kwargs):
+            host = urlsplit(url).hostname
+            calls.append(host)
+            pages = [] if host == routes[0] else ["page.jpg"]
+            data = json.dumps(dict(name="fixture", images=pages)).encode()
+            ts = headers["tokenparam"].partition(",")[0]
+            key = JmCryptoTool.md5hex(ts + JmMagicConstants.APP_DATA_SECRET).encode()
+            encrypted = AES.new(key, AES.MODE_ECB).encrypt(pad(data, AES.block_size))
+            body = json.dumps(dict(code=200, data=base64.b64encode(encrypted).decode()))
+            return SimpleNamespace(status_code=200, text=body, content=body.encode(), request=SimpleNamespace(url=url))
+        with patch.object(JmApiClient, "after_init"), patch.object(JmApiClient, "get_meta_data", return_value=25), \
+             patch.object(JmModuleConfig, "DOMAIN_API_LIST", []):
+            client = JmApiClient(SimpleNamespace(get=get), routes, retry_times=0, domain_retry_strategy=make_strategy())
+            for chapter in (1, 2):
+                reply = client.req_api(f"/chapter?id={chapter}")
+                self.assertEqual(reply.res_data["images"], ["page.jpg"])
+        self.assertEqual(calls, [routes[0], routes[1], routes[1]])
+
+    def test_only_empty_replies_get_the_empty_image_message(self):
+        for errors, expected in [
+            ([EmptyImageList(), EmptyImageList()], EmptyImageList),
+            ([TimeoutError(), EmptyImageList()], RoutesExhausted),
+            ([EmptyImageList(), HttpFailure(403)], HttpFailure),
+        ]:
+            with self.subTest(expected=expected):
+                replies = iter(errors)
+                def request(host):
+                    raise next(replies)
+                with self.assertRaises(expected) as caught:
+                    run_routes(["a.example"], 1, "漫画接口", request)
+                if expected is RoutesExhausted:
+                    self.assertIn("超时", str(caught.exception))
 
 
 if __name__ == "__main__":
