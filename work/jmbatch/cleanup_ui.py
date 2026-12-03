@@ -7,7 +7,7 @@ from tkinter import ttk, messagebox
 from cache_cleanup import clean_tasks
 
 
-def show_cleanup(app):
+def show_cleanup(app, on_complete=None):
     engine = app.engine
     with engine.state_lock:
         if (engine.running or engine.active or engine.cancelling or engine.cancel_workers or
@@ -40,6 +40,8 @@ def show_cleanup(app):
             if kind == 'done':
                 engine.cleaning = False
                 app.log(text)
+                if on_complete and app.settings_page is not None:
+                    on_complete()
                 window.protocol('WM_DELETE_WINDOW', window.destroy)
                 ttk.Button(window, text='关闭', command=window.destroy).pack(pady=12)
                 return

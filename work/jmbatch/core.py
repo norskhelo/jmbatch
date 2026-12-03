@@ -13,7 +13,7 @@ from pathlib import Path
 
 from network_routes import EmptyImageList
 
-VERSION = "1.0.1"
+VERSION = "1.0.2"
 ZIP_LAYOUT_VERSION = 3
 MAX_TASKS = 2000
 

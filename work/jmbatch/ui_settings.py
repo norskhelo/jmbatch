@@ -1,11 +1,72 @@
 """Concept C001: fixed contents rail and one continuous settings document."""
 import tkinter as tk
 import time
+import queue
+import threading
 from pathlib import Path
 from tkinter import font as tkfont
 from tkinter import ttk,messagebox
 from ui_common import *
 from core import Settings
+from storage_usage import managed_paths, measure
+
+
+def storage_meter(body, app):
+    heading = ttk.Frame(body)
+    heading.pack(fill='x', pady=(10, 2))
+    ttk.Label(heading, text='JMBatch 占用（含漫画）').pack(side='left')
+    detail = ttk.Label(body, foreground=MUTED, justify='left')
+    detail.pack(fill='x')
+    detail.bind('<Configure>', lambda event: detail.configure(wraplength=max(80, event.width)))
+    bar = ttk.Progressbar(body, maximum=100, mode='determinate')
+    bar.pack(fill='x', pady=(4, 6))
+    active = None
+    timer = None
+
+    def stop():
+        nonlocal timer
+        if active is not None:
+            active.set()
+        if timer is not None:
+            body.after_cancel(timer)
+            timer = None
+
+    def refresh():
+        nonlocal active, timer
+        stop()
+        active = cancelled = threading.Event()
+        result = queue.SimpleQueue()
+        output = app.output_var.get().strip()
+        detail.configure(text='正在统计存储占用…')
+        bar.configure(value=0)
+
+        def work():
+            try:
+                paths, partial = managed_paths(app.engine, output, cancelled)
+                usage = measure(output, paths, cancelled, partial)
+                result.put((usage.describe(), usage.percent))
+            except InterruptedError:
+                return
+            except (OSError, ValueError):
+                result.put(('暂时无法读取存储占用', 0))
+
+        def poll():
+            nonlocal timer
+            timer = None
+            try:
+                text, value = result.get_nowait()
+            except queue.Empty:
+                timer = body.after(100, poll)
+            else:
+                detail.configure(text=text)
+                bar.configure(value=value)
+
+        threading.Thread(target=work, name='jm-storage-usage', daemon=True).start()
+        timer = body.after(100, poll)
+
+    ttk.Button(heading, text='刷新', command=refresh).pack(side='right')
+    body.bind('<Destroy>', lambda event: stop() if event.widget is body else None, add='+')
+    return refresh
 
 
 def slide(app, entering, finished):
@@ -112,9 +173,6 @@ def show(app):
         value=app.output_var.get().strip()
         display=str(Path(value).expanduser().absolute()) if value else ''
         path.editor.configure(state='normal');path.editor.delete('1.0','end');path.editor.insert('1.0',display);path.editor.configure(state='disabled');path.schedule_fit()
-    path_trace=app.output_var.trace_add('write',refresh_path)
-    page.bind('<Destroy>',lambda e:app.output_var.trace_remove('write',path_trace) if e.widget is page else None,add='+')
-    refresh_path()
     def open_current_directory():
         value=app.output_var.get().strip()
         if not value:
@@ -123,7 +181,14 @@ def show(app):
         app._open(Path(value).expanduser().absolute())
     ttk.Button(body,text='打开当前保存目录',command=open_current_directory).pack(anchor='w',padx=(80,0),pady=4)
     from cleanup_ui import show_cleanup
-    ttk.Button(body,text='清除缓存',command=lambda:show_cleanup(app)).pack(anchor='w',padx=(80,0),pady=4)
+    ttk.Button(body,text='清除缓存',command=lambda:show_cleanup(app,refresh_usage)).pack(anchor='w',padx=(80,0),pady=4)
+    refresh_usage=storage_meter(body,app)
+    def directory_changed(*_):
+        refresh_path()
+        refresh_usage()
+    path_trace=app.output_var.trace_add('write',directory_changed)
+    page.bind('<Destroy>',lambda e:app.output_var.trace_remove('write',path_trace) if e.widget is page else None,add='+')
+    directory_changed()
     section('阅读');ttk.Label(body,text='阅读模式').pack(anchor='w');row=ttk.Frame(body);row.pack(fill='x',pady=(8,12))
     def reading():changed[0]=True;save()
     for label,value in [('左右翻页','paged'),('上下翻页','vertical'),('上下滚动','scroll')]:ttk.Radiobutton(row,text=label,value=value,variable=mode,command=reading).pack(side='left',expand=True,anchor='w')

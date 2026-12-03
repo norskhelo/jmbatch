@@ -18,6 +18,9 @@ public final class CleanupScreen {
         }catch(Exception error){return false;}
     }
     public static void show(Activity activity,Store store,Store.Task selected){
+        show(activity,store,selected,null);
+    }
+    static void show(Activity activity,Store store,Store.Task selected,Runnable onComplete){
         final List<Store.Task> tasks;
         synchronized(store){
             if(store.running||store.libraryBusy||!store.activeKeys.isEmpty()){
@@ -50,6 +53,7 @@ public final class CleanupScreen {
                 if(activity.isFinishing()||activity.isDestroyed())return;
                 dialog.setMessage(text+"\n已保留所有已保存文件和继续下载所需的数据。");
                 dialog.setCancelable(true);dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+                if(onComplete!=null)onComplete.run();
             });
         },"jm-cache-cleanup").start();
     }
