@@ -345,7 +345,7 @@ public final class LibraryStore {
             for(Entry entry:matching)matched.add(entry.collection);
             for(Map.Entry<String,String> folder:collections.entrySet()){
                 if((!query.trim().isEmpty()||favorites)&&!matched.contains(folder.getKey())&&(favorites||!folder.getValue().toLowerCase(Locale.ROOT).contains(query.trim().toLowerCase(Locale.ROOT))))continue;
-                result.add(new Entry("",folder.getValue(),folder.getKey(),"",counts.getOrDefault(folder.getKey(),0)+" 本漫画","collection",false));
+                result.add(new Entry("",folder.getValue(),folder.getKey(),"",counts.getOrDefault(folder.getKey(),0)+" 册","collection",false));
             }
         }
         for(Entry entry:matching)if(entry.collection.equals(collection))result.add(entry);return result;

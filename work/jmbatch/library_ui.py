@@ -369,7 +369,7 @@ class LibraryWindow:
                     self.cover_images.pop(key, None)
         for index, (key, item) in enumerate(items):
             values = ("" if item["format"] == "collection" else "★" if item["favorite"] else "",
-                      item["id"] + " 本" if item["format"] == "collection" else item["id"] or "未识别",
+                      item["id"] + " 册" if item["format"] == "collection" else item["id"] or "未识别",
                       item["title"], "收藏夹" if item["format"] == "collection" else item["format"].upper())
             if self.tree.exists(key):
                 self.tree.item(key, values=values)

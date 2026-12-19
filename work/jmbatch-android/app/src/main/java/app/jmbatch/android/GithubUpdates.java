@@ -15,7 +15,7 @@ import org.json.*;
 
 /** Optional check and user-confirmed in-app installation. */
 public final class GithubUpdates {
-    private static final String CURRENT_NOTES="Windows 1.1.1 / Android 1.1.1 — 页面标题与收藏夹封面优化\n\n• 切换下载页和漫画库时，退到后方的页面保留原来的整行标题，去掉左侧图标和右侧箭头。点击整行的任意位置即可切换。\n• 浏览漫画库时，下载总速度仍在上方实时刷新。\n• 收藏夹封面与单本漫画等宽等高，拼图铺满圆角框，名称显示在框外下方。\n• 收藏夹根据可用封面数量自动排列一至四张图片。没有可用封面时显示文件夹图标。";
+    private static final String CURRENT_NOTES="Windows 1.1.2 / Android 1.1.2 — 书架标题居中与收藏夹册数\n\n• 漫画库和收藏夹内的漫画标题、收藏夹名称在封面下方居中显示。超出封面宽度的长标题仍会滚动。\n• 收藏夹名称下方居中显示文件夹图标和漫画总册数。空收藏夹显示「0 册」，搜索或只看星标时仍显示总册数。\n• 修复 Android 9 上部分短标题仍然靠左的问题。";
     private static final AtomicBoolean busy=new AtomicBoolean();
     private static boolean startupChecked;
     private final Activity activity;

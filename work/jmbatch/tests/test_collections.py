@@ -112,6 +112,31 @@ class CollectionTest(unittest.TestCase):
 
 class CollectionUiTest(unittest.TestCase):
     setUp = CollectionTest.setUp
+    def test_folder_totals_follow_membership_even_when_filtering(self):
+        import tkinter as tk
+        from library_ui import LibraryWindow
+        folder = self.library.create_collection('待读')
+        root = tk.Tk()
+        try:
+            app = SimpleNamespace(root=root, engine=SimpleNamespace(library=self.library, tasks=[]), read_comic=Mock())
+            ui = LibraryWindow(app)
+            ui.display_mode.set('tiles')
+            ui.change_display()
+            def check(expected):
+                ui.render()
+                root.update()
+                self.assertEqual(ui.tree.canvas.itemcget('collection-count', 'text'), f'{expected} 册')
+            check(0)
+            self.library.move_to_collection(self.keys, folder)
+            check(6)
+            ui.query.set('Comic 0')
+            ui.only_favorites.set(True)
+            check(6)
+            self.library.move_to_collection(self.keys[1:], '')
+            check(1)
+        finally:
+            root.destroy()
+
     def test_folder_navigation_and_batch_actions_use_same_view(self):
         import tkinter as tk
         from library_ui import LibraryWindow

@@ -53,16 +53,45 @@ public class LibraryMoveScrollRuntimeTest {
                 row.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),0);
                 row.layout(0,0,width,row.getMeasuredHeight());
                 View frame=((android.view.ViewGroup)row).getChildAt(0);
-                View title=(View)field(row,"text");
+                TextView title=(TextView)field(row,"text");
+                assertTrue(title.getWidth()<=width);
+                assertEquals(width,title.getLeft()+title.getRight(),1);
+                if(width==180)assertTrue(title.getWidth()<width);
+                assertEquals(android.view.Gravity.CENTER_HORIZONTAL,
+                    title.getGravity() & android.view.Gravity.HORIZONTAL_GRAVITY_MASK);
+                assertEquals(android.text.TextUtils.TruncateAt.MARQUEE,title.getEllipsize());
                 assertEquals(0,frame.getLeft());assertEquals(0,frame.getTop());
                 assertEquals(width,frame.getWidth());assertEquals(Math.round(width*4f/3f),frame.getHeight());
                 assertNotNull(frame.getForeground());assertNull(row.getBackground());
                 assertTrue(title.getTop()>=frame.getBottom());
                 if(titleY>=0){assertEquals(titleY,title.getTop());assertEquals(height,row.getHeight());}
                 titleY=title.getTop();height=row.getHeight();
-                assertEquals(index==0?View.INVISIBLE:View.VISIBLE,
-                    ((View)field(row,"number")).getVisibility());
+                TextView number=(TextView)field(row,"number");
+                assertEquals(View.VISIBLE,number.getVisibility());
+                assertEquals(index==0?"0 册":((LibraryStore.Entry)grid().getItemAtPosition(index)).id,
+                    number.getText().toString());
+                assertEquals(index==0,number.getCompoundDrawablesRelative()[0]!=null);
+                assertEquals(width,number.getLeft()+number.getRight(),1);
+                if(index!=0)assertEquals(width,number.getWidth());
+                assertTrue(number.getTop()>=title.getBottom());
             }
+        }
+    }
+    @Test @Config(sdk=35,qualifiers="w720dp-h1280dp-hdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void shortTitlesCenterAndLongTitlesScrollWithinCover()throws Exception{
+        int width=242;
+        View row=null;
+        for(String label:new String[]{"UI-folder","JM99990000-aabbccdd-long-title","Book 1","UI-folder"}){
+            row=grid().getAdapter().getView(label.equals("UI-folder")?0:1,row,grid());
+            TextView title=(TextView)field(row,"text");
+            title.setText(label);
+            row.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),0);
+            row.layout(0,0,width,row.getMeasuredHeight());
+            float pixels=title.getPaint().measureText(label);
+            assertEquals(Math.min(width,Math.ceil(pixels)),title.getWidth(),1);
+            assertEquals(width,title.getLeft()+title.getRight(),1);
+            assertEquals(android.text.TextUtils.TruncateAt.MARQUEE,title.getEllipsize());
         }
     }
     @Test public void moveKeepsChecksAcrossFoldersAndCancelRestoresBatch()throws Exception{

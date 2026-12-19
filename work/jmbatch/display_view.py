@@ -59,6 +59,7 @@ class _MarqueeTitle(tk.Canvas):
         self.signature = None
         self.started = time.monotonic()
         self.overflow = 0
+        self.start_x = 1
         for sequence in ('<ButtonPress-1>', '<ButtonRelease-1>', '<B1-Motion>',
                          '<MouseWheel>', '<Leave>'):
             self.bind(sequence, lambda event, seq=sequence: self._forward(parent, seq, event))
@@ -79,7 +80,10 @@ class _MarqueeTitle(tk.Canvas):
         if signature != self.signature:
             self.signature = signature
             self.itemconfigure(self.text_item, text=text, font=text_font)
-            self.overflow = max(0, text_font.measure(text)+2-width)
+            text_width = text_font.measure(text)
+            self.overflow = max(0, text_width + 2 - width)
+            # Keep one pixel at the start of a scrolling title, center titles that fit.
+            self.start_x = max(1, (width - text_width) / 2)
             self.started = time.monotonic()
         self.animate(time.monotonic())
 
@@ -89,7 +93,7 @@ class _MarqueeTitle(tk.Canvas):
         duration = distance/30 if distance else 0
         phase = (now-self.started) % (duration+2)
         offset = min(distance, max(0, (phase-1)*30)) if distance else 0
-        self.coords(self.text_item, 1-offset, 0)
+        self.coords(self.text_item, self.start_x - offset, 0)
 
 
 class DisplayView(ttk.Treeview):
@@ -381,6 +385,25 @@ class DisplayView(ttk.Treeview):
             lines[-1] += '…'
         return '\n'.join(lines)
 
+    def _draw_collection_count(self, left, top, width, label):
+        """Center the folder and its count together on the existing ID line."""
+        line = self.number_font.metrics('linespace')
+        size = max(8, round(line * .75))
+        gap = max(3, round(size / 3))
+        height = round(size * .8)
+        x = left + (width - size - gap - self.number_font.measure(label)) // 2
+        y = top + (line - height) // 2
+        tab = max(1, height // 5)
+        band = y + tab * 2
+        color = '#8b96a4'
+        self.canvas.create_polygon(x, band, x, y, x + size//3, y, x + size//2, y + tab,
+                                   x + size, y + tab, x + size, band, fill=color, outline='', width=0,
+                                   tags='collection-icon')
+        self.canvas.create_rectangle(x, band + 1, x + size, y + height, fill=color,
+                                     outline='', tags='collection-icon')
+        self.canvas.create_text(x + size + gap, top, anchor='nw', text=label, font=self.number_font,
+                                fill='#747780', tags='collection-count')
+
     def _paint(self):
         self.paint_timer = None
         if self.mode != 'tiles':
@@ -432,7 +455,6 @@ class DisplayView(ttk.Treeview):
                 self.canvas.create_image(x+width/2,y+58,image=picture[0])
             if self.kind == 'library':
                 favorite, number, title, fmt = values
-                subtitle = '' if fmt == '收藏夹' else number
                 if favorite:
                     self.canvas.create_text(left+6,top+4,anchor='nw',text='★',fill='#d6a039',font=('Segoe UI',22))
             else:
@@ -446,7 +468,12 @@ class DisplayView(ttk.Treeview):
                 viewport = self.title_views[key]
                 viewport.show(title, w, self.tile_font, 'white')
                 self.canvas.create_window(left,y+text_top,anchor='nw',window=viewport)
-                self.canvas.create_text(left,y+text_top+self.tile_font.metrics('linespace')+3,anchor='nw',text=self._lines(subtitle,w,1),font=self.number_font,fill='#747780')
+                number_top = y + text_top + self.tile_font.metrics('linespace') + 3
+                if fmt == '收藏夹':
+                    self._draw_collection_count(left, number_top, w, number)
+                else:
+                    self.canvas.create_text(left, number_top, anchor='nw', text=self._lines(number, w, 1),
+                                            font=self.number_font, fill='#747780')
             else:
                 self.canvas.create_text(x+10,y+115,anchor='nw',text=text,font=self.tile_font,fill='#1d1f26')
             if self.kind == 'library' and self.selecting and fmt != '收藏夹':

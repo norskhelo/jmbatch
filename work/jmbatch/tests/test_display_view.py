@@ -150,6 +150,28 @@ class DisplayViewTest(unittest.TestCase):
             (home/'display.json').write_text('broken',encoding='utf-8')
             self.assertEqual(load_mode(home,'library'),'list')
 
+    def test_folder_count_and_icon_share_a_centered_id_line(self):
+        self.view.set_mode('tiles')
+        canvas = self.view.canvas
+        for width, label in [(360, '0 册'), (570, '12 册'), (900, '1234 册')]:
+            self.root.geometry(f'{width}x550')
+            self.view.item('1', values=('', label, 'Folder', '收藏夹'))
+            self.root.update()
+            self.assertEqual(canvas.itemcget('collection-count', 'text'), label)
+            icon = canvas.bbox('collection-icon')
+            count = canvas.bbox('collection-count')
+            self.assertLess(icon[2], count[0])
+            x, y, w, h = self.view.bbox('1')
+            self.assertAlmostEqual((icon[0]+count[2])/2, x+w/2, delta=2)
+            self.assertAlmostEqual((icon[1]+icon[3])/2, (count[1]+count[3])/2, delta=1)
+            comic = next(i for i in canvas.find_all() if canvas.type(i)=='text' and canvas.itemcget(i, 'text')=='0')
+            self.assertEqual(count[1], canvas.bbox(comic)[1])
+            self.assertLessEqual(count[3], y+h)
+        self.view.item('1', values=('', '901', 'Comic', 'ZIP'))
+        self.root.update()
+        self.assertFalse(canvas.find_withtag('collection-icon'))
+        self.assertFalse(canvas.find_withtag('collection-count'))
+
     def test_comic_and_collection_tiles_use_same_center_fill(self):
         image = Image.new('RGB', (240, 96), 'red')
         image.paste('green', (84, 0, 156, 96))

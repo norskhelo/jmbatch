@@ -200,6 +200,7 @@ public final class LibraryScreen {
     private final class CoverRow extends LinearLayout implements Checkable {
         final ImageView image;final TextView placeholder,star,number;final CheckedTextView text;final boolean tile=tiles;
         final TaskSelectionBox choice;boolean choosing;String boundUri;
+        private android.graphics.drawable.Drawable folderIcon;
         CoverRow(){
             super(activity);
             setOrientation(tile?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
@@ -243,7 +244,39 @@ public final class LibraryScreen {
             choice=new TaskSelectionBox(activity);choice.setFocusable(false);choice.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);frame.addView(choice,new FrameLayout.LayoutParams(dp(28),dp(28),Gravity.TOP|Gravity.RIGHT));
             addView(frame,new LinearLayout.LayoutParams(tile?-1:dp(64),tile?-2:dp(86)));
             text=new CheckedTextView(activity);text.setTextSize(tile?13:14);if(tile)text.setTypeface(null,android.graphics.Typeface.BOLD);text.setSingleLine(true);text.setTextColor(Ui.INK);text.setGravity(Gravity.CENTER);text.setEllipsize(TextUtils.TruncateAt.MARQUEE);text.setMarqueeRepeatLimit(-1);text.setSelected(true);text.setPadding(tile?0:dp(12),tile?dp(4):0,0,0);
-            addView(text,tile?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-2,1));number=Ui.text(activity,"",11);number.setSingleLine(true);number.setEllipsize(TextUtils.TruncateAt.END);number.setTextColor(Ui.MUTED);number.setGravity(Gravity.CENTER);addView(number);
+            // On Android 9 a full-width marquee can draw even short titles at the left edge.
+            // Center the view itself and let the cover width bound longer titles.
+            LinearLayout.LayoutParams titleLine=tile
+                ?new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT,LayoutParams.WRAP_CONTENT)
+                :new LinearLayout.LayoutParams(0,LayoutParams.WRAP_CONTENT,1);
+            if(tile)titleLine.gravity=Gravity.CENTER_HORIZONTAL;
+            addView(text,titleLine);
+            number=Ui.text(activity,"",11);
+            number.setSingleLine(true);number.setEllipsize(TextUtils.TruncateAt.END);
+            number.setTextColor(Ui.MUTED);number.setGravity(Gravity.CENTER);
+            // The CJK suffix must not make a folder row taller than a numeric comic ID.
+            if(Build.VERSION.SDK_INT>=28)number.setFallbackLineSpacing(false);
+            number.setCompoundDrawablePadding(dp(3));
+            LinearLayout.LayoutParams line=new LinearLayout.LayoutParams(tile?-1:-2,-2);
+            line.gravity=tile?Gravity.CENTER_HORIZONTAL:Gravity.CENTER_VERTICAL;
+            addView(number,line);
+        }
+        private void bindNumber(LibraryStore.Entry entry){
+            boolean folder=entry.isCollection();
+            if(folder&&folderIcon==null){
+                folderIcon=Ui.icon(activity,"collection");
+                int side=Math.round(number.getTextSize());
+                folderIcon.setBounds(0,0,side,side);
+            }
+            // Wrap the icon and count as one centered line. Clear the icon on recycled comics.
+            LinearLayout.LayoutParams line=(LinearLayout.LayoutParams)number.getLayoutParams();
+            int width=tile&&!folder?LayoutParams.MATCH_PARENT:LayoutParams.WRAP_CONTENT;
+            if(line.width!=width){
+                line.width=width;
+                number.setLayoutParams(line);
+            }
+            if(folderIcon!=null)number.setCompoundDrawablesRelative(folder?folderIcon:null,null,null,null);
+            Ui.setText(number,folder?entry.label:entry.id);
         }
         @Override protected void onMeasure(int widthSpec,int heightSpec){
             super.onMeasure(widthSpec,heightSpec);
@@ -267,10 +300,9 @@ public final class LibraryScreen {
             LibraryStore.Entry entry=entries.get(position);
             CoverRow row=recycled instanceof CoverRow?(CoverRow)recycled:null;
             if(row==null||row.tile!=tiles)row=new CoverRow();
-            if(!entry.title.contentEquals(row.text.getText()))row.text.setText(entry.title);row.number.setText(entry.isCollection()?"":entry.id);
-            // GridView fills rows from opposite edges when scrolling back. Keep the
-            // ID line's height for folders too so mixed rows cannot shift at the top.
-            row.number.setVisibility(entry.isCollection()?View.INVISIBLE:View.VISIBLE);row.star.setVisibility(entry.favorite?View.VISIBLE:View.GONE);
+            if(!entry.title.contentEquals(row.text.getText()))row.text.setText(entry.title);
+            row.bindNumber(entry);
+            row.star.setVisibility(entry.favorite?View.VISIBLE:View.GONE);
             row.bindChoice((batchMode||moving)&&!entry.isCollection(),selected.contains(entry.uri),entry.uri.equals(row.boundUri));row.boundUri=entry.uri;
             row.text.setSelected(true);
             Cover cover=coverCache.get(entry.uri);Bitmap bitmap=cover==null?null:cover.bitmap;

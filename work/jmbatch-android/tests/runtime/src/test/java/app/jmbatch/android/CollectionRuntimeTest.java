@@ -78,6 +78,15 @@ public class CollectionRuntimeTest {
         assertEquals(next.uri,library.browse("",false,folder).get(0).uri);
         assertEquals(folder,library.browse("",false,folder).get(0).collection);
     }
+    @Test public void folderTotalIsIndependentOfCoverLimitAndFiltering()throws Exception {
+        String folder=library.createCollection("待读");
+        assertEquals("0 册",library.browse("",false,"").get(0).label);
+        library.moveToCollection(comics,folder);
+        assertEquals(4,library.collectionPreviews().get(folder).size());
+        assertEquals("6 册",library.browse("Comic 0",true,"").get(0).label);
+        library.moveToCollection(comics.subList(1,6),"");
+        assertEquals("1 册",library.browse("",false,"").get(0).label);
+    }
     @Test public void previewsBoundedAndMissingCoversHandled()throws Exception {
         String folder=library.createCollection("待读");library.moveToCollection(comics,folder);
         List<LibraryStore.Entry> previews=library.collectionPreviews().get(folder);assertEquals(4,previews.size());

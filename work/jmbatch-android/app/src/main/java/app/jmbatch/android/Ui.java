@@ -92,6 +92,13 @@ public final class Ui {
             final Paint p=new Paint(3);
             public void draw(Canvas original){Canvas canvas=original;canvas.save();canvas.translate(getBounds().left,getBounds().top);canvas.scale(getBounds().width()/24f,getBounds().height()/24f);p.setColor(INK);p.setStrokeWidth(1.6f);p.setStyle(Paint.Style.STROKE);p.setStrokeJoin(Paint.Join.ROUND);p.setStrokeCap(Paint.Cap.ROUND);Path path=new Path();
                 if(kind.equals("trash")){path.moveTo(6,8);path.lineTo(7,21);path.lineTo(18,21);path.lineTo(19,8);path.moveTo(4,6);path.lineTo(21,6);path.moveTo(9,6);path.lineTo(9,3);path.lineTo(16,3);path.lineTo(16,6);path.moveTo(10,10);path.lineTo(10,18);path.moveTo(15,10);path.lineTo(15,18);}
+                else if(kind.equals("collection")){
+                    p.setStyle(Paint.Style.FILL);
+                    p.setColor(0xff8b96a4);
+                    path.moveTo(0,10);path.lineTo(0,3);path.lineTo(9,3);path.lineTo(12,6);
+                    path.lineTo(24,6);path.lineTo(24,10);path.close();
+                    canvas.drawRoundRect(0,12,24,22,1.5f,1.5f,p);
+                }
                 else if(kind.equals("folder")){path.moveTo(3,20);path.lineTo(3,6);path.lineTo(10,6);path.lineTo(12,9);path.lineTo(22,9);path.lineTo(22,20);path.close();path.moveTo(12,11);path.lineTo(12,18);path.moveTo(8.5f,14.5f);path.lineTo(15.5f,14.5f);}
                 else if(kind.equals("download")){path.moveTo(4,15);path.lineTo(4,20);path.lineTo(20,20);path.lineTo(20,15);path.moveTo(12,3);path.lineTo(12,15);path.moveTo(7,10);path.lineTo(12,15);path.lineTo(17,10);}
                 else if(kind.equals("library")){for(int i=0;i<3;i++){path.moveTo(4+5*i,4);path.lineTo(4+5*i,20);}path.moveTo(17,5);path.lineTo(21,19);}

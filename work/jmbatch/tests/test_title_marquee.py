@@ -25,7 +25,8 @@ class TitleMarqueeTest(unittest.TestCase):
         self.assertGreater(long.overflow,0);self.assertEqual(short.overflow,0)
         long.animate(long.started+1.5);short.animate(short.started+1.5)
         self.assertLess(long.coords(long.text_item)[0],0)
-        self.assertEqual(short.coords(short.text_item)[0],1)
+        left, _, right, _ = short.bbox(short.text_item)
+        self.assertAlmostEqual((left + right) / 2, short.winfo_width() / 2, delta=1)
         long.animate(long.started+1+long.overflow/30+.5)
         self.assertAlmostEqual(long.coords(long.text_item)[0],1-long.overflow)
         started=long.started
@@ -33,6 +34,25 @@ class TitleMarqueeTest(unittest.TestCase):
         self.assertIs(long,self.view.title_views['0']);self.assertEqual(long.started,started)
         self.assertEqual(long.winfo_width(),self.view.cover_width)
         self.assertEqual(long.winfo_height(),self.view.tile_font.metrics('linespace'))
+
+    def test_folder_and_comic_titles_recenter_after_resize(self):
+        title = '海边的书店与灯塔'
+        self.view.item('0', values=('', '12 册', title, '收藏夹'))
+        self.view.item('1', values=('★', '990006', title, 'ZIP'))
+        for width, scrolling in [(720, False), (340, True), (840, False)]:
+            self.root.geometry(f'{width}x400')
+            self.root.update()
+            for key in ('0', '1'):
+                label = self.view.title_views[key]
+                self.assertEqual(label.overflow > 0, scrolling)
+                label.animate(label.started)
+                if scrolling:
+                    self.assertEqual(label.coords(label.text_item)[0], 1)
+                    label.animate(label.started + 1.5)
+                    self.assertLess(label.coords(label.text_item)[0], 1)
+                else:
+                    left, _, right, _ = label.bbox(label.text_item)
+                    self.assertAlmostEqual((left + right) / 2, self.view.cover_width / 2, delta=1)
 
     def test_title_pointer_events_keep_parent_coordinates_and_scroll(self):
         title=self.view.title_views['1'];events=[]
