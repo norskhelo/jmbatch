@@ -25,7 +25,8 @@ def install_styles(root):
     style = ttk.Style(root)
     root.option_add('*Font',('Microsoft YaHei UI',12))
     root._button_surfaces = []
-    for name, fill, text in [('TButton', 'white', INK), ('Accent.TButton', ACCENT, 'white')]:
+    for name, fill, text in [('TButton', 'white', INK), ('Accent.TButton', ACCENT, 'white'),
+                              ('Picker.Accent.TButton', '#1e293b', 'white')]:
         pictures = []
         for color in (fill, '#e8e8ec' if fill == 'white' else '#62646c'):
             image = Image.new('RGBA', (16, 16))
@@ -48,6 +49,29 @@ def install_styles(root):
     for name in ('TRadiobutton', 'TCheckbutton'):
         style.configure(name, background='white', foreground=INK,font=('Microsoft YaHei UI',12))
         style.map(name, background=[('active', BG)])
+        # Keep ttk's label, keyboard focus and click handling, replacing only the indicator.
+        icons = []
+        for checked in (False, True):
+            image = Image.new('RGBA', (80, 72))
+            draw = ImageDraw.Draw(image)
+            if name == 'TCheckbutton':
+                draw.rounded_rectangle((4, 4, 67, 67), radius=11, fill=ACCENT if checked else 'white',
+                                       outline=ACCENT, width=5)
+                if checked:
+                    draw.line((18, 35, 31, 48, 54, 23), fill='white', width=8, joint='curve')
+            else:
+                draw.ellipse((4, 4, 67, 67), fill='white', outline=ACCENT, width=6)
+                if checked:
+                    draw.ellipse((18, 18, 53, 53), fill=ACCENT)
+            icons.append(ImageTk.PhotoImage(image.resize((20, 18), Image.Resampling.LANCZOS), master=root))
+        root._button_surfaces.extend(icons)
+        indicator = name + '.mark'
+        style.element_create(indicator, 'image', icons[0], ('selected', icons[1]))
+        base = name[1:]
+        style.layout(name, [(base+'.padding', {'sticky':'nswe', 'children':[
+            (indicator, {'side':'left', 'sticky':''}),
+            (base+'.focus', {'side':'left', 'sticky':'w', 'children':[(base+'.label', {'sticky':'nswe'})]})
+        ]})])
 
 
 def rounded(canvas, x, y, width_px, height, radius=16, **kwargs):
@@ -129,7 +153,7 @@ class Input(tk.Canvas):
     def delete(self,*args):return self.editor.delete(*args)
 
 
-def modal(owner, width=440, height=None, blur=False):
+def modal(owner, width=440, height=None, blur=False, *, grab=True, fit_owner=True):
     host = owner.winfo_toplevel()
     shade = None
     if blur:
@@ -144,15 +168,26 @@ def modal(owner, width=440, height=None, blur=False):
         except (OSError, tk.TclError):
             shade = None
     window = tk.Toplevel(host)
-    window.withdraw(); window.transient(host); window.overrideredirect(True)
+    window.withdraw()
+    if fit_owner or host.winfo_viewable():
+        window.transient(host)
+    window.overrideredirect(True)
     window.configure(bg=LINE)
     body = ttk.Frame(window, padding=22, style='Card.TFrame')
     body.pack(fill='both', expand=True, padx=1, pady=1)
     def layout():
         window.update_idletasks()
-        w, h = min(width,host.winfo_width()-32), height or body.winfo_reqheight()+2
-        x = host.winfo_rootx()+(host.winfo_width()-w)//2
-        y = host.winfo_rooty()+max(12,(host.winfo_height()-h)//2)
+        w = min(width,host.winfo_width()-32) if fit_owner else width
+        h = height or body.winfo_reqheight()+2
+        if not fit_owner and not host.winfo_viewable():
+            x, y = (host.winfo_screenwidth()-w)//2, (host.winfo_screenheight()-h)//2
+        else:
+            x = host.winfo_rootx()+(host.winfo_width()-w)//2
+            offset = (host.winfo_height()-h)//2
+            y = host.winfo_rooty()+(max(12,offset) if fit_owner else offset)
+            if not fit_owner and 0 <= host.winfo_rootx() < host.winfo_screenwidth():
+                x = max(0, min(x, host.winfo_screenwidth()-w))
+                y = max(0, min(y, host.winfo_screenheight()-h))
         window.geometry(f'{w}x{h}+{x}+{y}')
     clipped_size=[None]
     def clip(event):
@@ -175,7 +210,10 @@ def modal(owner, width=440, height=None, blur=False):
         except (AttributeError,OSError):pass
     def show():
         layout()
-        window.deiconify(); window.lift(); window.grab_set(); window.focus_set()
+        window.deiconify(); window.lift()
+        if grab:
+            window.grab_set()
+        window.focus_set()
     def destroyed(event):
         if event.widget is window and shade is not None:
             shade.destroy()

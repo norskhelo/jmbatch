@@ -5,7 +5,8 @@ import queue
 import threading
 from pathlib import Path
 from tkinter import font as tkfont
-from tkinter import ttk,messagebox
+from tkinter import ttk
+import ui_messages as messagebox
 from ui_common import *
 from core import Settings
 from storage_usage import managed_paths, measure
@@ -168,7 +169,7 @@ def show(app):
         row=ttk.Frame(body);row.pack(fill='x',pady=5);ttk.Label(row,text=label,width=16).pack(side='left');value=tk.StringVar(value=str(getattr(app.engine.settings,key)));field=Input(row,textvariable=value,width=110);field.pack(side='right',fill='x',expand=True,padx=(12,0));field.editor.bind('<FocusOut>',lambda e:save());fields[key]=value
     section('下载');number('timeout','任务超时时间');number('concurrent_tasks','同时下载任务数');number('download_limit_kbps','下载限速')
     row=ttk.Frame(body);row.pack(fill='x',pady=8);ttk.Label(row,text='默认下载全部章节').pack(side='left');ttk.Checkbutton(row,variable=all_chapters,command=save).pack(side='left',padx=12)
-    row=ttk.Frame(body);row.pack(fill='x',pady=8);ttk.Label(row,text='保存目录').pack(side='left');path=Input(row,multiline=True,width=80);path.editor.configure(state='disabled',wrap='char',fg=MUTED);path.pack(side='left',fill='x',expand=True,padx=8);ttk.Button(row,text='选择目录',command=lambda:(app.choose_dir(),save())).pack(side='right')
+    row=ttk.Frame(body);row.pack(fill='x',pady=8);ttk.Label(row,text='保存目录').pack(side='left');path=Input(row,multiline=True,width=80);path.editor.configure(state='disabled',wrap='char',fg=MUTED);path.pack(side='left',fill='x',expand=True,padx=8)
     def refresh_path(*_):
         value=app.output_var.get().strip()
         display=str(Path(value).expanduser().absolute()) if value else ''
@@ -179,10 +180,12 @@ def show(app):
             messagebox.showinfo('请选择保存目录','请先选择下载保存目录。',parent=app.root)
             return
         app._open(Path(value).expanduser().absolute())
-    ttk.Button(body,text='打开当前保存目录',command=open_current_directory).pack(anchor='w',padx=(80,0),pady=4)
+    directories=ttk.Frame(body);directories.pack(fill='x',pady=4)
+    ttk.Button(directories,text='选择目录',command=lambda:(app.choose_dir(),save())).pack(side='left',padx=(0,8))
+    ttk.Button(directories,text='打开当前保存目录',command=open_current_directory).pack(side='left')
     from cleanup_ui import show_cleanup
-    ttk.Button(body,text='清除缓存',command=lambda:show_cleanup(app,refresh_usage)).pack(anchor='w',padx=(80,0),pady=4)
     refresh_usage=storage_meter(body,app)
+    ttk.Button(body,text='清除缓存',command=lambda:show_cleanup(app,refresh_usage)).pack(anchor='w',pady=4)
     def directory_changed(*_):
         refresh_path()
         refresh_usage()

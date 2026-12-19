@@ -1,12 +1,19 @@
-JM Batch 1.0.8 — Android 使用说明
+JM Batch 1.1.0 — Android 使用说明
 
+下载页右下角的「＋」悬浮在列表上方。滚动到底可查看最后一条任务。长按任务进入多选，退出后「＋」恢复。
+
+「选择目录」与「打开当前保存目录」并排显示，「清除缓存」在占用统计下方。
 在「设置 → 下载」查看 JMBatch 占手机内置存储的空间和比例，包含程序、缓存和漫画。跨位置保存时可查看合计。点击「刷新」可重新统计。
 
 漫画库顶部的“检查更新”按章节编号比对在线目录。每本漫画查询时限为 15 秒，优先使用上次查到目录的线路。发现新章节后可确认下载。某本检查失败时会显示 JM 编号和原因，其他漫画继续检查。删除独立更新分册后可重新检查并下载。只清理下载任务时，库内文件仍参与检查。
 
-本版收紧两页间距与导出弹窗，删除下载提示；切页后重置临时选择、移动与滚动状态，并保留漫画库排序。
+切页后重置临时选择、移动与滚动状态，保留漫画库排序。
+漫画库的五种排序方式默认升序 ↑。再次点击当前排序项可切换为降序 ↓，再点一次恢复升序。收藏星移到封面左上角。
+阅读器在正在阅读的章节右侧用灰色小字标注「当前」，跳转窗口的书签列表上方新增「已存书签」标题。
+统一弹窗里的按钮样式。「关闭」「取消」等操作使用浅色圆角按钮，确认操作使用灰底白字。
+Windows 的提示框、确认框和收藏夹重命名窗口改用中文按钮。系统文件选择和权限窗口保持原样。
 
-本版双页交互：下载页与漫画库同时加载，点击后方露出的页面切换。淡化 0.33 秒、下滑 0.66 秒，切换期间锁定两页操作，结束后恢复。
+下载页与漫画库同时加载，点击白底标题栏切换。淡化 0.33 秒、下滑 0.66 秒，切换期间锁定两页操作，结束后恢复。
 
 设置入口仅保留齿轮图标；点击进入独立设置页，左右滑动进出并保留原页面状态。导出可开启“只保留编号”。
 
@@ -16,11 +23,11 @@ JM Batch 1.0.8 — Android 使用说明
 4. ZIP 只含图片，图片文件夹另含相册隐藏标记 .nomedia：单章节平铺，多章节先分章节文件夹再平铺图片；下载后可在任务详情或漫画库将 PDF、ZIP、文件夹互相导出，源文件保留。PDF 转图片按页渲染，可能损失画质，作为一个章节。下载期间可操作其他漫画文件；操作正在下载的同一本漫画前，请先暂停或取消其任务。
 5. Windows 完整解压 ZIP 后运行 JMBatch.exe；Android 覆盖安装 APK，保留设置、队列和收藏。Android 卸载应用可能删除应用目录中的图片，请事先备份。
 
-安装包下载（2026-12-03）
-GitHub：https://github.com/norskhelo/jmbatch/releases/download/release-1.0.2-1.0.8/JMBatch-1.0.8-Android.apk
-国内镜像 1：https://ghfast.top/https://github.com/norskhelo/jmbatch/releases/download/release-1.0.2-1.0.8/JMBatch-1.0.8-Android.apk
-国内镜像 2：https://gh-proxy.com/https://github.com/norskhelo/jmbatch/releases/download/release-1.0.2-1.0.8/JMBatch-1.0.8-Android.apk
-SHA-256：https://github.com/norskhelo/jmbatch/releases/download/release-1.0.2-1.0.8/SHA256-release-1.0.2-1.0.8.txt
+安装包下载（2026-12-19）
+GitHub：https://github.com/norskhelo/jmbatch/releases/download/release-1.1.0-1.1.0/JMBatch-1.1.0-Android.apk
+国内镜像 1：https://ghfast.top/https://github.com/norskhelo/jmbatch/releases/download/release-1.1.0-1.1.0/JMBatch-1.1.0-Android.apk
+国内镜像 2：https://gh-proxy.com/https://github.com/norskhelo/jmbatch/releases/download/release-1.1.0-1.1.0/JMBatch-1.1.0-Android.apk
+SHA-256：https://github.com/norskhelo/jmbatch/releases/download/release-1.1.0-1.1.0/SHA256-release-1.1.0-1.1.0.txt
 发布列表：https://github.com/norskhelo/jmbatch/releases
 镜像转发 GitHub 附件，无需单独上传；可用性随缓存和网络变化。应用内更新仓库为 norskhelo/jmbatch。
 
@@ -36,7 +43,7 @@ SHA-256：https://github.com/norskhelo/jmbatch/releases/download/release-1.0.2-1
 
 章节选择说明
 
-多章节在获取列表后选择下载范围，支持多选、全选和稍后选择。设置中可默认下载全章节；单章直接下载。选中范围随任务保存，保留原章节编号，暂停和重试不增加未选择的章节。
+下载选章时显示漫画编号、书名和已选章数。可逐章勾选、全选或清空，关闭窗口会暂停任务，稍后可继续选择。设置中可默认下载全章节；单章直接下载。选中范围随任务保存，保留原章节编号，暂停和重试不增加未选择的章节。
 
 Windows 0.3.32 / Android 0.6.15 — 备用 DNS 下载恢复与实时速度
 

@@ -30,7 +30,8 @@ public final class LibraryScreen {
     private LinearLayout sheet,moveBar;
     private TextView selectionTitle;
     private Button sortButton;
-    private String sort="name";private boolean moving;
+    private String sort="name";
+    private boolean descending, moving;
     private boolean metadataScanning;
     private final Set<String> metadataScanAttempted=new HashSet<>();
     private List<LibraryStore.Entry> movingItems;
@@ -117,20 +118,19 @@ public final class LibraryScreen {
         list.restorePosition(first,state.getInt("top"));
     }
     private LinearLayout toolbar;
-    int headerBottom(){return toolbar==null?0:Math.round(toolbar.getY()+toolbar.getHeight());}
     public void show(){show(null);}
     public void show(Bundle saved){
         if(visible())return;
         page=new FrameLayout(activity);page.setBackground(Ui.shape(activity,android.graphics.Color.WHITE,18,true));
         LinearLayout root=Ui.column(activity);root.setPadding(dp(12),dp(8),dp(12),dp(8));root.setFocusableInTouchMode(true);page.addView(root,new FrameLayout.LayoutParams(-1,-1));
         root.addView(Ui.heading(activity,"漫画库"));
-        hint=new TextView(activity);hint.setTextSize(12);query=new EditText(activity);favorites=new CheckBox(activity);modeButton=button("批量处理",()->setBatchMode(!batchMode));displaySelector=new RadioGroup(activity);selectionControls=Ui.column(activity);
-        sortButton=button("排序方式",this::sortMenu);Button newCollection=Ui.button(activity,"",()->editCollection(null));newCollection.setTextSize(Ui.ADD_ACTION_TEXT_SIZE);Ui.square(newCollection);newCollection.setForeground(new android.graphics.drawable.InsetDrawable(Ui.icon(activity,"folder"),.18f,.18f,.18f,.18f));newCollection.setContentDescription("新建收藏夹");toolbar=new LinearLayout(activity);toolbar.setBaselineAligned(false);toolbar.setGravity(Gravity.CENTER_VERTICAL);LinearLayout leftTools=new LinearLayout(activity);leftTools.setGravity(Gravity.CENTER_VERTICAL);leftTools.addView(button("检查更新",this::checkAllUpdates));LinearLayout.LayoutParams sortSpace=new LinearLayout.LayoutParams(-2,-2);sortSpace.leftMargin=dp(8);leftTools.addView(sortButton,sortSpace);toolbar.addView(leftTools,new LinearLayout.LayoutParams(0,-2,1));toolbar.addView(newCollection,new LinearLayout.LayoutParams(-2,-2));root.addView(toolbar);
+        hint=new TextView(activity);hint.setTextSize(12);query=new EditText(activity);favorites=Ui.checkBox(activity);modeButton=button("批量处理",()->setBatchMode(!batchMode));displaySelector=new RadioGroup(activity);selectionControls=Ui.column(activity);
+        sortButton=button("排序方式",this::sortMenu);Button newCollection=Ui.button(activity,"",()->editCollection(null));newCollection.setTextSize(16);Ui.square(newCollection);newCollection.setForeground(new android.graphics.drawable.InsetDrawable(Ui.icon(activity,"folder"),.18f,.18f,.18f,.18f));newCollection.setContentDescription("新建收藏夹");toolbar=new LinearLayout(activity);toolbar.setBaselineAligned(false);toolbar.setGravity(Gravity.CENTER_VERTICAL);LinearLayout leftTools=new LinearLayout(activity);leftTools.setGravity(Gravity.CENTER_VERTICAL);leftTools.addView(button("检查更新",this::checkAllUpdates));LinearLayout.LayoutParams sortSpace=new LinearLayout.LayoutParams(-2,-2);sortSpace.leftMargin=dp(8);leftTools.addView(sortButton,sortSpace);toolbar.addView(leftTools,new LinearLayout.LayoutParams(0,-2,1));toolbar.addView(newCollection,new LinearLayout.LayoutParams(-2,-2));root.addView(toolbar);
         // Keep the left actions in place while raising the taller folder button.
         toolbar.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->toolbar.setTranslationY((leftTools.getHeight()-newCollection.getHeight())/2f));
         breadcrumb=Ui.text(activity,"漫画库",12);breadcrumb.setTextColor(Ui.MUTED);backButton=button("返回漫画库",()->navigate(""));
         status=Ui.text(activity,"",12);status.setTextColor(Ui.MUTED);
-        Ui.gap(root,20);tiles=true;list=new LibraryGridView(activity);list.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);list.setHorizontalSpacing(dp(8));list.setVerticalSpacing(dp(8));list.setNumColumns(4);list.setChoiceMode(ListView.CHOICE_MODE_NONE);adapter=new CoverAdapter();list.setAdapter(adapter);root.addView(list,new LinearLayout.LayoutParams(-1,0,1));
+        Ui.gap(root,12);tiles=true;list=new LibraryGridView(activity);list.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);list.setHorizontalSpacing(dp(6));list.setVerticalSpacing(dp(10));list.setNumColumns(4);list.setChoiceMode(ListView.CHOICE_MODE_NONE);adapter=new CoverAdapter();list.setAdapter(adapter);root.addView(list,new LinearLayout.LayoutParams(-1,0,1));
         list.setOnScrollListener(new AbsListView.OnScrollListener(){public void onScroll(AbsListView v,int first,int count,int total){}public void onScrollStateChanged(AbsListView v,int state){if(state==SCROLL_STATE_IDLE)adapter.notifyDataSetChanged();}});
         list.setOnItemClickListener((p,v,position,id)->itemClick(position));list.setOnItemLongClickListener((p,v,position,id)->itemLongClick(position));
 
@@ -200,27 +200,63 @@ public final class LibraryScreen {
     private final class CoverRow extends LinearLayout implements Checkable {
         final ImageView image;final TextView placeholder,star,number;final CheckedTextView text;final boolean tile=tiles;
         final TaskSelectionBox choice;boolean choosing;String boundUri;
-        CoverRow(){
-            super(activity);setOrientation(tile?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);setGravity(Gravity.CENTER_VERTICAL);setPadding(dp(tile?2:4),dp(tile?4:8),dp(tile?2:4),dp(tile?6:8));
+        final boolean bookTile;
+        CoverRow(boolean bookTile){
+            super(activity);
+            this.bookTile=bookTile;
+            setOrientation(tile?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
+            setGravity(bookTile?Gravity.TOP:Gravity.CENTER_VERTICAL);
+            if(!bookTile)setPadding(dp(tile?2:4),dp(tile?4:8),dp(tile?2:4),dp(tile?6:8));
             FrameLayout frame=new FrameLayout(activity){
+                private final android.graphics.Path clip=new android.graphics.Path();
+                @Override protected void onSizeChanged(int w,int h,int oldW,int oldH){
+                    super.onSizeChanged(w,h,oldW,oldH);
+                    if(bookTile){
+                        clip.rewind();
+                        clip.addRoundRect(0,0,w,h,dp(9),dp(9),android.graphics.Path.Direction.CW);
+                    }
+                }
+                @Override protected void dispatchDraw(android.graphics.Canvas canvas){
+                    if(!bookTile){super.dispatchDraw(canvas);return;}
+                    int save=canvas.save();
+                    canvas.clipPath(clip);
+                    super.dispatchDraw(canvas);
+                    canvas.restoreToCount(save);
+                }
                 @Override protected void onMeasure(int widthSpec,int heightSpec){
                     // Four columns can be much narrower than the old fixed 136dp cover.
                     if(tile&&MeasureSpec.getMode(widthSpec)!=MeasureSpec.UNSPECIFIED)
                         heightSpec=MeasureSpec.makeMeasureSpec(Math.max(1,Math.round(MeasureSpec.getSize(widthSpec)*4f/3f)),MeasureSpec.EXACTLY);
                     super.onMeasure(widthSpec,heightSpec);
                 }
-            };frame.setBackgroundColor(Ui.BG);setBackground(Ui.shape(activity,android.graphics.Color.WHITE,10,true));
+            };
+            if(bookTile){
+                frame.setBackground(Ui.shape(activity,Ui.BG,9,false));
+                android.graphics.drawable.GradientDrawable edge=Ui.shape(activity,Color.TRANSPARENT,9,false);
+                edge.setStroke(dp(1),0x241d1f26);
+                frame.setForeground(edge);
+            }else{
+                frame.setBackgroundColor(Ui.BG);
+                setBackground(Ui.shape(activity,Color.WHITE,10,true));
+            }
             image=new ImageView(activity);image.setScaleType(ImageView.ScaleType.CENTER_CROP);frame.addView(image,new FrameLayout.LayoutParams(-1,-1));
             placeholder=new TextView(activity);placeholder.setText("暂无\n封面");placeholder.setTextSize(12);placeholder.setGravity(Gravity.CENTER);placeholder.setTextColor(Color.rgb(97,115,135));frame.addView(placeholder,new FrameLayout.LayoutParams(-1,-1));
-            star=Ui.text(activity,"★",22);star.setTextColor(0xffd6a039);FrameLayout.LayoutParams badge=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.RIGHT);badge.rightMargin=dp(4);frame.addView(star,badge);
+            star=Ui.text(activity,"★",22);star.setTextColor(0xffd6a039);FrameLayout.LayoutParams badge=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.LEFT);badge.leftMargin=dp(4);frame.addView(star,badge);
             choice=new TaskSelectionBox(activity);choice.setFocusable(false);choice.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);frame.addView(choice,new FrameLayout.LayoutParams(dp(28),dp(28),Gravity.TOP|Gravity.RIGHT));
             addView(frame,new LinearLayout.LayoutParams(tile?-1:dp(64),tile?-2:dp(86)));
-            text=new CheckedTextView(activity);text.setTextSize(tile?12:14);text.setSingleLine(true);text.setTextColor(Ui.INK);text.setGravity(Gravity.CENTER);text.setEllipsize(TextUtils.TruncateAt.MARQUEE);text.setMarqueeRepeatLimit(-1);text.setSelected(true);text.setPadding(tile?dp(2):dp(12),tile?dp(4):0,tile?dp(2):0,0);
+            text=new CheckedTextView(activity);text.setTextSize(tile?13:14);if(tile)text.setTypeface(null,android.graphics.Typeface.BOLD);text.setSingleLine(true);text.setTextColor(Ui.INK);text.setGravity(Gravity.CENTER);text.setEllipsize(TextUtils.TruncateAt.MARQUEE);text.setMarqueeRepeatLimit(-1);text.setSelected(true);text.setPadding(tile?0:dp(12),tile?dp(4):0,0,0);
             addView(text,tile?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-2,1));number=Ui.text(activity,"",11);number.setSingleLine(true);number.setEllipsize(TextUtils.TruncateAt.END);number.setTextColor(Ui.MUTED);number.setGravity(Gravity.CENTER);addView(number);
+        }
+        @Override protected void onMeasure(int widthSpec,int heightSpec){
+            super.onMeasure(widthSpec,heightSpec);
+            if(!bookTile)return;
+            // Equal row heights for books and inset folder previews, including rounding at high density.
+            int folderImage=Math.max(1,Math.round((getMeasuredWidth()-2*dp(2))*4f/3f));
+            int spare=dp(4)+folderImage+dp(6)-getChildAt(0).getMeasuredHeight();
+            setMeasuredDimension(getMeasuredWidth(),resolveSize(getMeasuredHeight()+Math.max(0,spare),heightSpec));
         }
         private void bindChoice(boolean show,boolean checked,boolean sameEntry){
             choosing=show;text.setCheckMarkDrawable(null);text.setChecked(show&&checked);
-            FrameLayout.LayoutParams badge=(FrameLayout.LayoutParams)star.getLayoutParams();int margin=dp(show?28:4);if(badge.rightMargin!=margin){badge.rightMargin=margin;star.setLayoutParams(badge);}
             choice.bind(show,show&&checked,sameEntry);
             // Binding recycled rows or refreshed covers is not a user selection change.
             text.jumpDrawablesToCurrentState();
@@ -230,7 +266,10 @@ public final class LibraryScreen {
     private final class CoverAdapter extends BaseAdapter {
         public int getCount(){return entries.size();}public Object getItem(int position){return entries.get(position);}public long getItemId(int position){return position;}
         public View getView(int position,View recycled,ViewGroup parent){
-            CoverRow row=recycled instanceof CoverRow&&((CoverRow)recycled).tile==tiles?(CoverRow)recycled:new CoverRow();LibraryStore.Entry entry=entries.get(position);
+            LibraryStore.Entry entry=entries.get(position);
+            boolean bookTile=tiles&&!entry.isCollection();
+            CoverRow row=recycled instanceof CoverRow?(CoverRow)recycled:null;
+            if(row==null||row.tile!=tiles||row.bookTile!=bookTile)row=new CoverRow(bookTile);
             if(!entry.title.contentEquals(row.text.getText()))row.text.setText(entry.title);row.number.setText(entry.isCollection()?"":entry.id);
             // GridView fills rows from opposite edges when scrolling back. Keep the
             // ID line's height for folders too so mixed rows cannot shift at the top.
@@ -275,11 +314,13 @@ public final class LibraryScreen {
         if(!filter.equals(nextFilter)){if(!moving)selected.clear();filter=nextFilter;pendingViewState=new Bundle();}
         else if(pendingViewState==null)pendingViewState=viewportState();
         loading=true;counts();status.setText("正在读取…");list.setEnabled(false);
+        final String order=sort;
+        final boolean reverse=descending;
         worker.execute(()->{
             try{
                 library=LibraryStore.get(activity);library.sync(store.snapshot());
                 String folder=library.collectionName(requestedCollection)==null?"":requestedCollection;
-                List<LibraryStore.Entry> result=LibrarySort.sorted(activity,library.browse(search,only,folder),sort);Map<String,List<LibraryStore.Entry>> previews=library.collectionPreviews();String name=library.collectionName(folder);
+                List<LibraryStore.Entry> result=LibrarySort.sorted(activity,library.browse(search,only,folder),order,reverse);Map<String,List<LibraryStore.Entry>> previews=library.collectionPreviews();String name=library.collectionName(folder);
                 main.post(()->{if(!visible()||ticket!=generation)return;collection=folder;breadcrumb.setText(folder.isEmpty()?"漫画库（默认收藏夹）":"漫画库 / "+name);collectionPreviews=previews;if(refreshCovers)resetCovers();acceptEntries(result);prepareMetadata();});
             }catch(Exception error){main.post(()->{if(visible()&&ticket==generation){loading=false;list.setEnabled(true);counts();status.setText(error.getMessage());}});}
         });
@@ -290,7 +331,7 @@ public final class LibraryScreen {
         worker.execute(()->{String failure=null,result="";try{library=LibraryStore.get(activity);result=operation.run();}catch(OperationCanceledException | CancellationException e){result="操作已取消，未导入文件";}catch(SecurityException e){failure="目录授权失效或没有写入权限，请重新选择原保存目录授权后重试。";}catch(Exception e){failure=e.getMessage()==null?e.getClass().getSimpleName():e.getMessage();}
             final String error=failure,done=result;main.post(()->{busy=false;scanSignal=null;if(!visible())return;stop.setEnabled(false);list.setEnabled(true);query.setEnabled(true);favorites.setEnabled(true);if(dialog!=null)dialog.setCancelable(true);report=error==null?done:"操作未完成";if(error!=null)message(error);else if(success!=null)success.run();load();});});
     }
-    private void message(String text){if(visible())new AlertDialog.Builder(activity).setMessage(text).setPositiveButton("确定",null).show();}
+    private void message(String text){if(visible())Ui.alert(activity).setMessage(text).setPositiveButton("确定",null).show();}
     private void navigate(String key){
         if(busy||loading)return;
         if(!moving)setBatchMode(false);collection=key;pendingViewState=new Bundle();
@@ -306,15 +347,15 @@ public final class LibraryScreen {
         try{
             LinkedHashMap<String,String> choices=new LinkedHashMap<>();if(includeDefault)choices.put("","漫画库（默认收藏夹）");choices.putAll(library.collections());
             if(choices.isEmpty()){message("请先新建收藏夹");return;}
-            List<String> keys=new ArrayList<>(choices.keySet());new AlertDialog.Builder(activity).setTitle(title).setItems(choices.values().toArray(new String[0]),(d,i)->action.chosen(keys.get(i))).setNegativeButton("取消",null).show();
+            List<String> keys=new ArrayList<>(choices.keySet());Ui.alert(activity).setTitle(title).setItems(choices.values().toArray(new String[0]),(d,i)->action.chosen(keys.get(i))).setNegativeButton("取消",null).show();
         }catch(Exception error){message(error.getMessage());}
     }
     private void manageCollection(){if(!collection.isEmpty())manageCollection(collection);else chooseCollection("选择要管理的收藏夹",false,this::manageCollection);}
     private void manageCollection(String key){
-        new AlertDialog.Builder(activity).setTitle(library.collectionName(key)).setItems(new String[]{"打开收藏夹","重命名","删除收藏夹"},(d,i)->{
+        Ui.alert(activity).setTitle(library.collectionName(key)).setItems(new String[]{"打开收藏夹","重命名","删除收藏夹"},(d,i)->{
             if(i==0)navigate(key);
             else if(i==1)editCollection(key);
-            else new AlertDialog.Builder(activity).setTitle("删除收藏夹").setMessage("仅删除收藏夹，其中漫画将回到漫画库。文件、星标和阅读记录保留。")
+            else Ui.alert(activity).setTitle("删除收藏夹").setMessage("仅删除收藏夹，其中漫画将回到漫画库。文件、星标和阅读记录保留。")
                 .setNegativeButton("取消",null).setPositiveButton("删除收藏夹",(confirm,w)->perform(()->{library.deleteCollection(key);return "收藏夹已删除，漫画已回到漫画库";},()->{if(collection.equals(key))collection="";})).show();
         }).setNegativeButton("关闭",null).show();
     }
@@ -324,7 +365,7 @@ public final class LibraryScreen {
     }
     private void scan(){
         String tree=store.settings.outputUri,label=store.settings.outputLabel;
-        new AlertDialog.Builder(activity).setTitle("扫描保存目录").setMessage(label+"\n将此目录中可识别的图片文件夹、PDF 和 ZIP 添加到漫画库。已存在的漫画保留原有标题和收藏。\n其他目录请先在首页选择后再扫描。").setNegativeButton("取消",null).setPositiveButton("开始扫描",(d,w)->perform(()->{
+        Ui.alert(activity).setTitle("扫描保存目录").setMessage(label+"\n将此目录中可识别的图片文件夹、PDF 和 ZIP 添加到漫画库。已存在的漫画保留原有标题和收藏。\n其他目录请先在首页选择后再扫描。").setNegativeButton("取消",null).setPositiveButton("开始扫描",(d,w)->perform(()->{
             CancellationSignal signal=new CancellationSignal();scanSignal=signal;if(cancelled.get())signal.cancel();
             LibraryScanner.Result found=LibraryScanner.scan(activity,tree,label,signal);if(cancelled.get())throw new OperationCanceledException();int added=library.importFound(found.entries);
             return "扫描完成：新增 "+added+" 项，已存在 "+(found.entries.size()-added)+" 项，跳过 "+found.skipped+" 项。";
@@ -338,7 +379,7 @@ public final class LibraryScreen {
         perform(()->{for(LibraryStore.Entry item:items)plans.put(item.uri,ChapterDeletion.inspect(activity,item,cancelled::get));return "请选择要删除的文件或章节";},()->{
             LinearLayout choices=Ui.column(activity);Map<String,Set<Integer>> removed=new LinkedHashMap<>();
             for(LibraryStore.Entry item:items){ChapterDeletion.Plan plan=plans.get(item.uri);Set<Integer> selectedChapters=new LinkedHashSet<>(plan.counts.keySet());removed.put(item.uri,selectedChapters);if(plan.counts.size()<2)continue;choices.addView(Ui.text(activity,title(item),14));
-                for(Integer chapter:plan.counts.keySet()){CheckBox choice=new CheckBox(activity);choice.setText(plan.counts.size()>1?"第 "+chapter+" 章 · "+plan.counts.get(chapter)+" 页":"整本漫画");choice.setChecked(true);choice.setOnCheckedChangeListener((v,on)->{if(on)selectedChapters.add(chapter);else selectedChapters.remove(chapter);});choices.addView(choice);}}
+                for(Integer chapter:plan.counts.keySet()){CheckBox choice=Ui.checkBox(activity);choice.setText(plan.counts.size()>1?"第 "+chapter+" 章 · "+plan.counts.get(chapter)+" 页":"整本漫画");choice.setChecked(true);choice.setOnCheckedChangeListener((v,on)->{if(on)selectedChapters.add(chapter);else selectedChapters.remove(chapter);});choices.addView(choice);}}
             ScrollView scroll=new ScrollView(activity);scroll.addView(choices);scroll.setLayoutParams(new LinearLayout.LayoutParams(-1,Math.min(dp(300),dp(64)*items.size()+dp(36)*plans.values().stream().mapToInt(p->p.counts.size()).sum())));
             Ui.confirm(activity,"是否删除文件",choices.getChildCount()==0?null:scroll,()->perform(()->{List<LibraryStore.Entry> full=new ArrayList<>();StringBuilder result=new StringBuilder();for(LibraryStore.Entry item:items){Set<Integer> selectedChapters=removed.get(item.uri);ChapterDeletion.Plan plan=plans.get(item.uri);if(selectedChapters.isEmpty())continue;if(selectedChapters.size()==plan.counts.size())full.add(item);else result.append(ChapterDeletion.delete(activity,store,item,plan,selectedChapters,cancelled::get,text->{})).append("\n");}if(!full.isEmpty())result.append(library.removeMany(store,full,true,cancelled::get,(d,t)->{}).summary());return result.toString();},()->setBatchMode(false)));
         });
@@ -346,7 +387,7 @@ public final class LibraryScreen {
     private void sortCached(){
         try{
             if(pendingViewState==null)pendingViewState=viewportState();
-            acceptEntries(LibrarySort.sorted(activity,library.browse(query.getText().toString(),favorites.isChecked(),collection),sort));
+            acceptEntries(LibrarySort.sorted(activity,library.browse(query.getText().toString(),favorites.isChecked(),collection),sort,descending));
         }catch(Exception error){message(error.getMessage());}
     }
     private void prepareMetadata(){
@@ -367,7 +408,28 @@ public final class LibraryScreen {
             });
         });
     }
-    private void sortMenu(){PopupMenu menu=new PopupMenu(activity,sortButton);String[] names={"名称","时间","大小","章节数","序号"},values={"name","time","size","chapters","number"};for(int i=0;i<names.length;i++)menu.getMenu().add(0,i,i,names[i]);menu.setOnMenuItemClickListener(item->{sort=values[item.getItemId()];pendingViewState=new Bundle();if(!sort.equals("time"))sortCached();else load();return true;});menu.show();}
+    private void sortMenu(){
+        PopupMenu menu=new PopupMenu(activity,sortButton);
+        String[] names={"名称","时间","大小","章节数","序号"},values={"name","time","size","chapters","number"};
+        for(int i=0;i<names.length;i++){
+            CharSequence label=names[i];
+            if(sort.equals(values[i])){
+                android.text.SpannableString current=new android.text.SpannableString(names[i]+(descending?"  ↓":"  ↑"));
+                current.setSpan(new android.text.style.RelativeSizeSpan(1.35f),current.length()-1,current.length(),android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                label=current;
+            }
+            menu.getMenu().add(0,i,i,label);
+        }
+        menu.setOnMenuItemClickListener(item->{
+            String next=values[item.getItemId()];
+            descending=sort.equals(next)&&!descending;
+            sort=next;
+            pendingViewState=new Bundle();
+            if(loading||sort.equals("time"))load();else sortCached();
+            return true;
+        });
+        menu.show();
+    }
 
     private void shareSelection(){shareItems(selection());}
     private void shareItems(List<LibraryStore.Entry> items){
@@ -483,7 +545,7 @@ public final class LibraryScreen {
         }
         if(text.length()>0)text.append("\n\n");
         text.append(summary).append("\n").append(String.join("\n\n",failures));
-        AlertDialog.Builder dialog=new AlertDialog.Builder(activity).setTitle("漫画章节更新").setMessage(text);
+        AlertDialog.Builder dialog=Ui.alert(activity).setTitle("漫画章节更新").setMessage(text);
         if(changed.isEmpty())dialog.setPositiveButton("确定",null);
         else dialog.setNegativeButton("暂不下载",null).setPositiveButton("下载新章节",(d,w)->queueChapterUpdates(changed,options));
         dialog.show();
@@ -506,7 +568,7 @@ public final class LibraryScreen {
         if(!failures.isEmpty())message(String.join("\n",failures));
     }
     private void details(LibraryStore.Entry entry){
-        new AlertDialog.Builder(activity).setTitle(title(entry)).setItems(new String[]{"开始阅读","分享文件",entry.favorite?"取消收藏":"加入收藏","打开保存目录","应用内查看目录","导出漫画","删除章节","检查更新"},(d,index)->{
+        Ui.alert(activity).setTitle(title(entry)).setItems(new String[]{"开始阅读","分享文件",entry.favorite?"取消收藏":"加入收藏","打开保存目录","应用内查看目录","导出漫画","删除章节","检查更新"},(d,index)->{
             if(index==7){checkUpdates(entry);return;}
             if(index==6){deleteChapters(entry);return;}
             if(index==0){read(entry);return;}
@@ -540,7 +602,7 @@ public final class LibraryScreen {
             for(int i=0;i<Math.min(20,update.fresh.size());i++){ChapterRules.Chapter c=update.fresh.get(i);text.append("\n第 ").append(c.number).append(" 章 · ").append(c.title);}
             if(update.fresh.size()>20)text.append("\n……另 ").append(update.fresh.size()-20).append(" 章");
             text.append("\n\n是否下载并追加到原漫画？\n保存目录：").append(entry.label).append("\n格式：").append(entry.format.toUpperCase(Locale.ROOT));
-            new AlertDialog.Builder(activity).setTitle("漫画章节更新").setMessage(text)
+            Ui.alert(activity).setTitle("漫画章节更新").setMessage(text)
                 .setNegativeButton("暂不下载",null).setPositiveButton("下载新章节",(d,w)->{
                     try{
                         store.addChapterUpdate(entry,update.catalog,update.fresh,options);
@@ -557,13 +619,13 @@ public final class LibraryScreen {
             if(plan.counts.size()<=1){message("本书仅识别到一个章节。PDF 或平铺 ZIP 没有可分辨的分章信息；删除整本请使用“删除文件”。");return;}
             List<Integer> chapters=new ArrayList<>(plan.counts.keySet());String[] labels=new String[chapters.size()];Set<Integer> removed=new HashSet<>();
             for(int i=0;i<labels.length;i++)labels[i]="第 "+chapters.get(i)+" 章 · "+plan.counts.get(chapters.get(i))+" 页";
-            AlertDialog picker=new AlertDialog.Builder(activity).setTitle("删除章节（至少保留一章）")
+            AlertDialog picker=Ui.alert(activity).setTitle("删除章节（至少保留一章）")
                 .setMultiChoiceItems(labels,new boolean[labels.length],(d,index,checked)->{if(checked)removed.add(chapters.get(index));else removed.remove(chapters.get(index));})
                 .setNegativeButton("取消",null).setPositiveButton("删除所选章节",null).create();
             picker.setOnShowListener(d->picker.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
                 if(removed.isEmpty()||removed.size()==chapters.size()){message("请选择要删除的章节，并至少保留一章。");return;}
                 int pages=0;StringBuilder names=new StringBuilder();for(int c:chapters)if(removed.contains(c)){pages+=plan.counts.get(c);names.append("第 ").append(c).append(" 章、");}
-                new AlertDialog.Builder(activity).setTitle("确认删除章节").setMessage("将永久删除 "+removed.size()+" 章，共 "+pages+" 页。\n"+names+"\n\n删除页的书签会移除。先校验保留章节再替换漫画，文件名会更新，需要临时可用空间；不进入回收站。")
+                Ui.alert(activity).setTitle("确认删除章节").setMessage("将永久删除 "+removed.size()+" 章，共 "+pages+" 页。\n"+names+"\n\n删除页的书签会移除。先校验保留章节再替换漫画，文件名会更新，需要临时可用空间；不进入回收站。")
                     .setNegativeButton("取消",null).setPositiveButton("删除章节",(confirm,which)->{
                         if(busy||loading){message("漫画库正在刷新，请稍后再次确认。");return;}
                         picker.dismiss();Set<Integer> selection=new HashSet<>(removed);

@@ -2,9 +2,10 @@
 import json
 import math
 import time
+from functools import lru_cache
 import tkinter as tk
 from tkinter import ttk, font
-from PIL import ImageTk
+from PIL import Image, ImageDraw, ImageTk
 from covers import fit_cover
 from core import atomic_json
 from ui_selection import SelectionEffects
@@ -36,6 +37,18 @@ def mode_buttons(parent, variable, command):
         ttk.Radiobutton(bar, text=label, value=value, variable=variable,
                         command=command).pack(side='left', padx=3)
     return bar
+
+
+@lru_cache(maxsize=4)
+def _cover_edge(width, height):
+    """One antialiased corner mask and inset hairline per grid size."""
+    scale = 3
+    edge = Image.new('RGBA', (width*scale, height*scale), 'white')
+    radius = min(9*scale, min(edge.size)//2)
+    ImageDraw.Draw(edge).rounded_rectangle(
+        (0, 0, edge.width-1, edge.height-1), radius=radius,
+        fill=(0, 0, 0, 0), outline=(29, 31, 38, 36), width=scale)
+    return edge.resize((width, height), Image.Resampling.LANCZOS)
 
 
 class _MarqueeTitle(tk.Canvas):
@@ -98,8 +111,9 @@ class DisplayView(ttk.Treeview):
         self.selecting = False
         self.selection_effects = SelectionEffects()
         self.extent = None
+        self.bottom_inset = 0
         self.scroll_callback = None
-        self.tile_font = font.Font(self, family='Microsoft YaHei UI', size=10 if kind == 'library' else 11)
+        self.tile_font = font.Font(self, family='Microsoft YaHei UI', size=11, weight='bold' if kind == 'library' else 'normal')
         self.number_font = font.Font(self, family='Microsoft YaHei UI', size=9)
         self.canvas.configure(yscrollcommand=self._scrolled)
         self.canvas.bind('<Configure>', self._resize)
@@ -193,15 +207,20 @@ class DisplayView(ttk.Treeview):
         self.columns = 4
         self.cell_width = width / self.columns
         if self.kind == 'library':
-            self.cover_width = max(1, int(self.cell_width-22))
+            self.cover_width = max(1, int(self.cell_width-6))
             self.cover_height = max(1, round(self.cover_width*4/3))
-            self.cell_height = self.cover_height + self.tile_font.metrics('linespace') + self.number_font.metrics('linespace') + 32
+            self.folder_width = max(1, self.cover_width-8)
+            self.folder_height = max(1, round(self.folder_width*4/3))
+            # Keep folders and books on a common grid without changing the folder inset.
+            self.cell_height = self.folder_height + self.tile_font.metrics('linespace') + self.number_font.metrics('linespace') + 26
         self._extent()
         self.move_to_index(position)
         self._schedule()
 
     def _extent(self):
         height = math.ceil(len(self.get_children()) / self.columns) * self.cell_height
+        if height:
+            height += self.bottom_inset
         extent = (0, 0, max(1, self.canvas.winfo_width()), max(1, height))
         if extent != self.extent:
             self.extent = extent
@@ -217,7 +236,8 @@ class DisplayView(ttk.Treeview):
         count = len(self.get_children())
         if self.mode == 'tiles':
             rows = max(1, math.ceil(count / self.columns))
-            self.canvas.yview_moveto((int(position) // self.columns) / rows)
+            extent = rows * self.cell_height + self.bottom_inset
+            self.canvas.yview_moveto((int(position) // self.columns) * self.cell_height / extent)
         else:
             super().yview_moveto(position / max(1, count))
 
@@ -275,7 +295,7 @@ class DisplayView(ttk.Treeview):
         if self.mode == 'list':
             return super().see(item)
         box = self.bbox(item)
-        if box and (box[1] < 0 or box[1]+box[3] > self.canvas.winfo_height()):
+        if box and (box[1] < 0 or box[1]+box[3] > self.canvas.winfo_height()-self.bottom_inset):
             self.move_to_index(self.get_children().index(item))
 
     def focus_set(self):
@@ -345,10 +365,11 @@ class DisplayView(ttk.Treeview):
         super().move(item, parent, index)
         self._schedule()
 
-    def _lines(self, text, width, maximum):
+    def _lines(self, text, width, maximum, face=None):
+        face = face or self.tile_font
         lines, line = [], ''
         for character in str(text):
-            if character == '\n' or self.tile_font.measure(line+character) > width:
+            if character == '\n' or face.measure(line+character) > width:
                 lines.append(line)
                 line = '' if character == '\n' else character
             else:
@@ -356,7 +377,7 @@ class DisplayView(ttk.Treeview):
         lines.append(line)
         if len(lines) > maximum:
             lines = lines[:maximum]
-            while lines[-1] and self.tile_font.measure(lines[-1]+'…') > width:
+            while lines[-1] and face.measure(lines[-1]+'…') > width:
                 lines[-1] = lines[-1][:-1]
             lines[-1] += '…'
         return '\n'.join(lines)
@@ -380,50 +401,61 @@ class DisplayView(ttk.Treeview):
                 self.title_views.pop(key).destroy()
         for key in visible:
             n = keys.index(key)
-            x, y = (n % self.columns)*self.cell_width+5, (n//self.columns)*self.cell_height+5
-            width = self.cell_width-10
+            margin = 3 if self.kind == 'library' else 5
+            x, y = (n % self.columns)*self.cell_width+margin, (n//self.columns)*self.cell_height+margin
+            width = self.cell_width-2*margin
             chosen = key in selected
-            highlighted = chosen and self.kind != 'library'
-            __import__('ui_common').rounded(self.canvas,x,y,width,self.cell_height-10,8,fill='#eeeef1' if highlighted else 'white',
-                outline='#73757c' if highlighted else '#dadce1', width=2 if highlighted else 1)
             data = super().item(key)
+            values = [str(v) for v in data['values']]
+            library = self.kind == 'library'
+            folder = library and values[3] == '收藏夹'
+            highlighted = chosen and not library
+            if not library or folder:
+                __import__('ui_common').rounded(self.canvas,x,y,width,self.cell_height-2*margin,8,fill='#eeeef1' if highlighted else 'white',
+                    outline='#73757c' if highlighted else '#dadce1', width=2 if highlighted else 1)
             picture = data['image']
-            if self.kind == 'library':
-                self.canvas.create_rectangle(x+6,y+6,x+6+self.cover_width,y+6+self.cover_height,
-                                             fill='#e8edf1',outline='')
+            if library:
+                inset = 4 if folder else 0
+                w, h = (self.folder_width, self.folder_height) if folder else (self.cover_width, self.cover_height)
+                left, top = round(x)+inset, y+inset
                 if picture:
-                    cache_key = (picture[0], self.cover_width, self.cover_height)
+                    cache_key = (picture[0], w, h, folder)
                     photo = painted_images.get(cache_key) or self.tile_images.get(cache_key)
                     if photo is None:
-                        # Copy the existing local thumbnail; keep the list image unchanged.
+                        # Keep the source thumbnail and the collection preview untouched.
                         source = tk.PhotoImage(master=self)
                         self.tk.call(str(source), 'copy', picture[0])
-                        image = fit_cover(ImageTk.getimage(source), (self.cover_width, self.cover_height))
+                        image = fit_cover(ImageTk.getimage(source), (w, h))
+                        if not folder:
+                            image = Image.alpha_composite(image.convert('RGBA'), _cover_edge(w, h))
                         photo = ImageTk.PhotoImage(image, master=self)
                     painted_images[cache_key] = photo
-                    self.canvas.create_image(x+6+self.cover_width/2,y+6+self.cover_height/2,image=photo)
+                    self.canvas.create_image(left, top, image=photo, anchor='nw')
+                elif folder:
+                    self.canvas.create_rectangle(left, top, left+w, top+h, fill='#e8edf1', outline='')
+                else:
+                    __import__('ui_common').rounded(self.canvas, left, top, w, h, 9, fill='#e8edf1', outline='#dadce1')
             elif picture:
                 self.canvas.create_image(x+width/2,y+58,image=picture[0])
-            values = [str(v) for v in data['values']]
             if self.kind == 'library':
                 favorite, number, title, fmt = values
                 subtitle = '' if fmt == '收藏夹' else number
                 if favorite:
-                    self.canvas.create_text(x+width-(38 if self.selecting and fmt != '收藏夹' else 16),y+12,anchor='ne',text='★',fill='#d6a039',font=('Segoe UI',22))
+                    self.canvas.create_text(left+6,top+4,anchor='nw',text='★',fill='#d6a039',font=('Segoe UI',22))
             else:
                 number,title,status,progress,size,fmt,resets = values
                 text = self._lines(title or number,width-20,2)+'\n'+self._lines(f'{number} · {fmt}',width-20,1)
                 text += '\n'+status+'\n'+self._lines(progress,width-20,1)+'\n'+self._lines(size,width-20,1)
-            text_top = self.cover_height+12 if self.kind == 'library' else 115
-            if self.kind == 'library':
+            if library:
+                text_top = h + inset + 5
                 if key not in self.title_views:
                     self.title_views[key] = _MarqueeTitle(self.canvas)
                 viewport = self.title_views[key]
-                viewport.show(title, width-12, self.tile_font, 'white')
-                self.canvas.create_window(x+6,y+text_top,anchor='nw',window=viewport)
-                self.canvas.create_text(x+6,y+text_top+self.tile_font.metrics('linespace')+3,anchor='nw',text=self._lines(subtitle,width-12,1),font=self.number_font,fill='#747780')
+                viewport.show(title, w, self.tile_font, 'white')
+                self.canvas.create_window(left,y+text_top,anchor='nw',window=viewport)
+                self.canvas.create_text(left,y+text_top+self.tile_font.metrics('linespace')+3,anchor='nw',text=self._lines(subtitle,w,1),font=self.number_font,fill='#747780')
             else:
-                self.canvas.create_text(x+10,y+text_top,anchor='nw',text=text,font=self.tile_font,fill='#1d1f26')
+                self.canvas.create_text(x+10,y+115,anchor='nw',text=text,font=self.tile_font,fill='#1d1f26')
             if self.kind == 'library' and self.selecting and fmt != '收藏夹':
                 self.selection_effects.draw(self.canvas,key,x+width-30,y+10,chosen)
             elif chosen and self.kind != 'library':

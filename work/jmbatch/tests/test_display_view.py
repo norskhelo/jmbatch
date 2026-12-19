@@ -121,10 +121,11 @@ class DisplayViewTest(unittest.TestCase):
             for n, item in enumerate(painted):
                 left, top, right, bottom = self.view.canvas.bbox(item)
                 x,y,w,h = self.view.bbox(str(n))
-                self.assertGreaterEqual(left, x+10)
-                self.assertLessEqual(right, x+w-10)
-                self.assertGreaterEqual(top, y+10)
-                self.assertLessEqual(bottom, y+12+self.view.cover_height)
+                # Each comic fills the frame between the six-pixel column gaps.
+                self.assertAlmostEqual(left-x, 3, delta=1)
+                self.assertAlmostEqual(x+w-right, 3, delta=1)
+                self.assertEqual(top-y, 3)
+                self.assertGreater(self.view.title_views[str(n)].winfo_y(), bottom)
                 self.assertEqual((right-left,bottom-top), (self.view.cover_width,self.view.cover_height))
             cached = dict(self.view.tile_images)
             self.view.item('0', values=('', '0', 'Refreshed', 'ZIP'))
@@ -163,5 +164,14 @@ class DisplayViewTest(unittest.TestCase):
         comic, folder = [photos[self.view.canvas.itemcget(i, 'image')] for i in painted]
         self.assertEqual(comic.getpixel((comic.width//2,comic.height//2))[:3], (0,128,0))
         self.assertEqual(comic.size, (self.view.cover_width,self.view.cover_height))
-        self.assertEqual(folder.size,comic.size)
-        self.assertEqual(folder.tobytes(),comic.tobytes())
+        self.assertEqual(folder.size,(self.view.folder_width,self.view.folder_height))
+        self.assertEqual(comic.width-folder.width,8)
+        self.assertEqual(folder.getpixel((folder.width//2,folder.height//2))[:3],(0,128,0))
+        self.assertEqual(comic.getpixel((0,0))[:3],(255,255,255))
+        for point in [(2,comic.height//2),(comic.width-3,comic.height//2),
+                      (comic.width//2,2),(comic.width//2,comic.height-3)]:
+            r,g,b = comic.getpixel(point)[:3]
+            self.assertGreater(g,max(r,b))
+        self.assertEqual(len(self.view.tile_images),2)
+        self.assertEqual(self.view.title_views['1'].winfo_width(),folder.width)
+        self.assertEqual(self.view.title_views['0'].winfo_width(),comic.width)

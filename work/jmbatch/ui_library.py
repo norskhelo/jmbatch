@@ -7,16 +7,16 @@ from ui_common import *
 
 
 def build(view,parent):
-    view.embedded=parent is not None;view.moving=False;view.sort_mode='name';view.sort_facts={};view.checking_updates=False
+    view.embedded=parent is not None;view.moving=False;view.sort_mode='name';view.sort_descending=False;view.sort_facts={};view.checking_updates=False
     if parent is None:
         view.window=tk.Toplevel(view.app.root);view.window.title('漫画库');view.window.geometry('980x700');view.window.protocol('WM_DELETE_WINDOW',view.close)
     else:
         view.window=ttk.Frame(parent,style='Card.TFrame');view.window.place(x=0,y=0,relwidth=1,relheight=1)
     surface=view.surface=Panel(view.window,padding=18,connected_top=view.embedded);surface.pack(fill='both',expand=True);body=surface.body
-    header=ttk.Frame(body);header.pack(fill='x');ttk.Label(header,text='漫画库',font=('Microsoft YaHei UI',22,'bold')).pack(side='left')
-    bar=ttk.Frame(body);bar.pack(fill='x',pady=14);bar.columnconfigure(2,weight=1)
-    ttk.Button(bar,text='检查更新',command=lambda:check_all(view)).grid(row=0,column=0,sticky='nw',padx=(0,4));view.sort_button=ttk.Button(bar,text='排序方式',command=lambda:sort_menu(view));view.sort_button.grid(row=0,column=1,sticky='nw',padx=4)
-    view.new_collection_button=icon_button(body,'folder',command=lambda:new_collection(view),font=ADD_ACTION_FONT,icon_ratio=.64)
+    header=ttk.Frame(body);header.pack(fill='x');ttk.Label(header,text='漫画库',font=('Microsoft YaHei UI',18,'bold')).pack(side='left')
+    bar=ttk.Frame(body);bar.pack(fill='x',pady=(10,6));bar.columnconfigure(2,weight=1)
+    ttk.Button(bar,text='检查更新',command=lambda:check_all(view)).grid(row=0,column=0,sticky='w',padx=(0,4));view.sort_button=ttk.Button(bar,text='排序方式',command=lambda:sort_menu(view));view.sort_button.grid(row=0,column=1,sticky='w',padx=4)
+    view.new_collection_button=icon_button(body,'folder',command=lambda:new_collection(view),icon_ratio=.64)
     bar.grid_propagate(False)
     def align_collection(event=None):
         button=view.new_collection_button
@@ -31,7 +31,7 @@ def build(view,parent):
 
     view.query=tk.StringVar();view.only_favorites=tk.BooleanVar();view.hint=tk.StringVar();view.breadcrumb=tk.StringVar()
     hidden=ttk.Frame(body);view.back_button=ttk.Button(hidden);view.mode_button=ttk.Button(hidden);view.selection_controls=ttk.Frame(hidden);view.stop_button=ttk.Button(hidden);view.display_mode=tk.StringVar(value='tiles')
-    holder=ttk.Frame(body);holder.pack(fill='both',expand=True,pady=(8,0))
+    holder=ttk.Frame(body);holder.pack(fill='both',expand=True,pady=(4,0))
     from display_view import DisplayView
     view.tree=DisplayView(holder,kind='library',columns=('favorite','id','title','format'),show='tree headings',selectmode='none');view.tree.canvas.configure(bg='white')
     from PIL import Image,ImageTk
@@ -80,6 +80,7 @@ def sort_menu(view):
     menu=tk.Menu(view.window,tearoff=False,bg='white')
     def choose(mode):
         if view.busy:return
+        view.sort_descending = mode == view.sort_mode and not getattr(view, 'sort_descending', False)
         view.sort_mode=mode
         if view.sort_mode in ('size','time'):
             def load():
@@ -93,7 +94,10 @@ def sort_menu(view):
                 return facts
             view.run(load,lambda facts:(setattr(view,'sort_facts',facts),view.render()))
         else:view.render()
-    for label,value in [('名称','name'),('时间','time'),('大小','size'),('章节数','chapters'),('序号','number')]:menu.add_command(label=label,command=lambda m=value:choose(m))
+    for label,value in [('名称','name'),('时间','time'),('大小','size'),('章节数','chapters'),('序号','number')]:
+        if value == view.sort_mode:
+            label += '  ↓' if getattr(view, 'sort_descending', False) else '  ↑'
+        menu.add_command(label=label,command=lambda m=value:choose(m))
     menu.tk_popup(view.sort_button.winfo_rootx(),view.sort_button.winfo_rooty()+view.sort_button.winfo_height())
 
 
@@ -117,14 +121,22 @@ def sorted_items(view,items):
                 value=max(0,facts.get(key,0))
                 folders[folder]=max(folders[folder],value) if view.sort_mode=='time' else folders[folder]+value
         facts.update(folders)
-    def key(pair):
-        identity,item=pair
-        group=0 if item.get('format')=='collection' else 1 if item.get('favorite') else 2
-        title=name_key(item['title'])
-        if view.sort_mode=='number':
-            return group,number_key(item.get('id') if group else None),title
-        return group,title if view.sort_mode=='name' else facts.get(identity,0),title
-    return sorted(items,key=key)
+    descending = getattr(view, 'sort_descending', False)
+    def group(pair):
+        item = pair[1]
+        return 0 if item.get('format') == 'collection' else 1 if item.get('favorite') else 2
+
+    # Stable passes reverse only the active field, never the category order or title tie-breaker.
+    ordered = sorted(items, key=lambda pair: name_key(pair[1]['title']),
+                     reverse=descending and view.sort_mode == 'name')
+    if view.sort_mode == 'number':
+        numbers = {key: number_key(item.get('id') if item.get('format') != 'collection' else None)
+                   for key, item in ordered}
+        ordered.sort(key=lambda pair: numbers[pair[0]][1:], reverse=descending)
+        ordered.sort(key=lambda pair: numbers[pair[0]][0])  # Unknown IDs stay last.
+    elif view.sort_mode != 'name':
+        ordered.sort(key=lambda pair: facts.get(pair[0], 0), reverse=descending)
+    return sorted(ordered, key=group)
 
 
 def prepare_chapter_counts(view):

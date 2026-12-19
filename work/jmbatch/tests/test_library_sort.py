@@ -1,4 +1,4 @@
-"""Category priority, per-category sorting and fixed ascending menu behavior."""
+"""Category priority, per-category sorting and per-field direction changes."""
 from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import Mock, patch
@@ -40,7 +40,10 @@ class LibrarySortTest(TestCase):
         for mode in ('time', 'size', 'chapters'):
             with self.subTest(mode=mode):
                 self.view.sort_mode = mode
+                self.view.sort_descending = False
                 self.assertEqual(self.keys(), ['folder-z', 'folder-a', 'fav-z', 'fav-c', 'normal-b', 'normal-a'])
+                self.view.sort_descending = True
+                self.assertEqual(self.keys(), ['folder-a', 'folder-z', 'fav-c', 'fav-z', 'normal-a', 'normal-b'])
 
     def test_empty_and_equal_values_use_name_within_each_group(self):
         self.view.sort_mode = 'size'
@@ -63,7 +66,8 @@ class LibrarySortTest(TestCase):
         self.items[5][1]['id']=''
         self.assertEqual(self.keys(),['folder-a','folder-z','fav-z','fav-c','normal-a','normal-b'])
 
-    def test_number_menu_sorts_immediately_and_does_not_toggle(self):
+    def test_number_menu_toggles_and_resets_when_switching(self):
+        self.items = [(i, dict(title=i, id=i)) for i in ('10', '2', 'invalid')]
         self.view.window=Mock();self.view.sort_button=Mock();self.view.busy=False
         self.view.sort_button.winfo_rooty.return_value=10
         self.view.sort_button.winfo_height.return_value=20
@@ -71,9 +75,16 @@ class LibrarySortTest(TestCase):
         with patch('ui_library.tk.Menu') as factory:
             sort_menu(self.view)
             item=next(c.kwargs for c in factory.return_value.add_command.call_args_list if c.kwargs['label']=='序号')
-            item['command']();first=self.keys();item['command']()
-        self.assertEqual(self.view.sort_mode,'number')
-        self.assertEqual(self.keys(),first)
+            item['command']()
+            self.assertEqual(self.keys(), ['2', '10', 'invalid'])
+            item['command']()
+            self.assertEqual(self.keys(), ['10', '2', 'invalid'])
+            sort_menu(self.view)
+            labels = [c.kwargs['label'] for c in factory.return_value.add_command.call_args_list[-5:]]
+            self.assertEqual(labels, ['名称', '时间', '大小', '章节数', '序号  ↓'])
+            factory.return_value.add_command.call_args_list[-5].kwargs['command']()
+            self.assertFalse(self.view.sort_descending)
+            self.assertEqual(self.view.sort_mode,'name')
         self.view.run.assert_not_called()
 
     def test_pinyin_names_apply_inside_all_groups_and_metadata_ties(self):
@@ -88,7 +99,7 @@ class LibrarySortTest(TestCase):
                 self.view.library.entries = {}
                 self.assertEqual(self.keys(), ['5', '2', '4', '1', '3', '0'])
 
-    def test_selecting_same_mode_twice_keeps_ascending(self):
+    def test_selecting_same_mode_twice_restores_ascending(self):
         self.view.window = Mock()
         self.view.sort_button = Mock()
         self.view.sort_button.winfo_rooty.return_value = 10
@@ -101,8 +112,8 @@ class LibrarySortTest(TestCase):
             choose()
             first = self.keys()
             choose()
-            self.assertEqual(self.keys(), first)
-            self.assertEqual(first, ['folder-a', 'folder-z', 'fav-c', 'fav-z', 'normal-a', 'normal-b'])
+            self.assertEqual(first, ['folder-z', 'folder-a', 'fav-z', 'fav-c', 'normal-b', 'normal-a'])
+            self.assertEqual(self.keys(), ['folder-a', 'folder-z', 'fav-c', 'fav-z', 'normal-a', 'normal-b'])
 
     def test_chapter_menu_uses_persisted_counts_without_background_loading(self):
         self.view.window=Mock();self.view.sort_button=Mock();self.view.busy=False

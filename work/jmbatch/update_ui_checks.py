@@ -82,7 +82,7 @@ def check_manual(application, directory):
                 ui.download_button.invoke();until(lambda:not ui.downloading)
                 check(ui.ready is not None and float(ui.progress_bar['value'])==100 and ui.download_button['text']=='安装并重启', 'verified download exposes installation in the same popup')
                 shot('windows-ready')
-                with patch('tkinter.messagebox.askyesno',return_value=False),patch('update_install.launch_helper') as install:
+                with patch('ui_messages.askyesno',return_value=False),patch('update_install.launch_helper') as install:
                     ui.download_button.invoke()
                     check(not install.called and popup.winfo_exists(), 'declining installation retains the verified package')
                 ui.dismiss_button.invoke();pump();ui.show_and_check();pump()

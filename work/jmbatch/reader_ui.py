@@ -3,7 +3,8 @@ import bisect
 import queue
 from collections import OrderedDict
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk
+import ui_messages as messagebox
 
 from reader import ReaderState, ReaderWorker
 from reader_paging import CanvasPager

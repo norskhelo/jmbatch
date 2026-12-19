@@ -1,7 +1,8 @@
 """Reader controls; navigation and decoding stay in ReaderWindow."""
 import tkinter as tk
-from tkinter import ttk, messagebox
-from ui_common import modal, actions, placeholder, BG, INK, notice, Input, rounded, LINE
+from tkinter import font, ttk
+import ui_messages as messagebox
+from ui_common import modal, actions, placeholder, BG, INK, notice, Input, rounded, LINE, MUTED
 
 
 def controls(reader, top, bottom, title):
@@ -12,7 +13,7 @@ def controls(reader, top, bottom, title):
     reader.jump = tk.StringVar(value='1')
     reader.favorite_button = ttk.Button(grid, command=reader.favorite)
     reader.mark_button = ttk.Button(grid, text='书签', command=lambda: bookmark(reader))
-    buttons = [ttk.Button(grid, text='章节列表', command=lambda: chapters(reader)), reader.favorite_button,
+    buttons = [ttk.Button(grid, text='章节', command=lambda: chapters(reader)), reader.favorite_button,
                reader.mark_button, ttk.Button(grid, text='跳转', command=lambda: jump(reader))]
     for i, button in enumerate(buttons):
         grid.columnconfigure(i, weight=1, uniform='reader')
@@ -23,6 +24,31 @@ def controls(reader, top, bottom, title):
     ttk.Button(row,text='下一页',command=lambda:reader.step(1)).grid(row=0,column=1,sticky='ew',padx=(5,0))
 
 
+def _mark_current_chapter(box, scroll, current):
+    """Anchor the reading marker to the actual row, independently of a pending selection."""
+    face = font.Font(root=box, family='Microsoft YaHei UI', size=9)
+    width, height = face.measure('当前') + 16, face.metrics('linespace') + 2
+    mark = tk.Canvas(box, width=width, height=height, bg=box.cget('bg'), highlightthickness=0)
+    rounded(mark, 0, 0, width, height, height/2, fill=BG, outline='')
+    mark.create_text(width/2, height/2, text='当前', fill=MUTED, font=face)
+
+    def position(*fractions):
+        scroll.set(*fractions)
+        row = box.bbox(current)
+        if row:
+            mark.place(relx=1, x=-10, y=row[1]+row[3]//2, anchor='e')
+        else:
+            mark.place_forget()
+
+    # A click or wheel event over the small label still belongs to the list.
+    for event in ('<Button-1>', '<ButtonRelease-1>', '<MouseWheel>'):
+        def forward(e, sequence=event):
+            options = {'delta': e.delta} if sequence == '<MouseWheel>' else {}
+            box.event_generate(sequence, x=e.x+mark.winfo_x(), y=e.y+mark.winfo_y(), **options)
+        mark.bind(event, forward)
+    box.configure(yscrollcommand=position)
+
+
 def chapters(reader):
     dialog, body = modal(reader.window, 480)
     ttk.Label(body, text='章节列表', font=('Microsoft YaHei UI', 16, 'bold')).pack(pady=(0, 12))
@@ -30,7 +56,13 @@ def chapters(reader):
     box = tk.Listbox(holder, height=min(12, max(3, len(reader.starts))), relief='flat', bd=0, exportselection=False)
     scroll = ttk.Scrollbar(holder, command=box.yview); scroll.pack(side='right', fill='y')
     box.configure(yscrollcommand=scroll.set); box.pack(fill='both', expand=True)
-    for text in reader.chapter_box['values']: box.insert('end', text)
+    current = reader.chapter_box.current()
+    for text in reader.chapter_box['values']:
+        box.insert('end', text)
+    if current >= 0:
+        _mark_current_chapter(box, scroll, current)
+        box.activate(current)
+        box.see(current)
     def choose():
         if box.curselection():
             index = reader.starts[box.curselection()[0]]
@@ -75,7 +107,8 @@ def jump(reader):
     dialog, body = modal(reader.window, 440, blur=True)
     value = tk.StringVar()
     entry = Input(body, textvariable=value); entry.pack(fill='x'); placeholder(entry, '请输入页码')
-    holder = ttk.Frame(body); holder.pack(fill='both', expand=True, pady=(16, 0))
+    ttk.Label(body, text='已存书签', foreground=MUTED, font=('Microsoft YaHei UI', 10)).pack(anchor='w', pady=(12, 6))
+    holder = ttk.Frame(body); holder.pack(fill='both', expand=True)
     canvas=tk.Canvas(holder,height=210,highlightthickness=0,bg='white',yscrollincrement=1)
     scroll=ttk.Scrollbar(holder,command=canvas.yview);scroll.pack(side='right',fill='y');canvas.configure(yscrollcommand=scroll.set);canvas.pack(fill='both',expand=True)
     marks=sorted(reader.marks)

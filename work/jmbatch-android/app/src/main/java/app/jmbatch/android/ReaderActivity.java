@@ -17,7 +17,7 @@ import java.util.concurrent.*;
 public final class ReaderActivity extends Activity {
     public static void open(Activity activity,LibraryStore.Entry entry){
         try{activity.startActivity(new Intent(activity,ReaderActivity.class).putExtra("entry",entry.json().toString()));}
-        catch(Exception error){new AlertDialog.Builder(activity).setMessage("无法打开阅读器："+error.getMessage()).setPositiveButton("关闭",null).show();}
+        catch(Exception error){Ui.alert(activity).setMessage("无法打开阅读器："+error.getMessage()).setPositiveButton("关闭",null).show();}
     }
     private final Handler main=new Handler(Looper.getMainLooper());
     private final ThreadPoolExecutor worker=new ThreadPoolExecutor(1,1,0L,TimeUnit.MILLISECONDS,new ArrayBlockingQueue<>(12));
@@ -69,7 +69,7 @@ public final class ReaderActivity extends Activity {
     private void text(TextView view,String value){if(!value.contentEquals(view.getText()))view.setText(value);}
     private Button button(String title,Runnable action){Button result=new ActionButton(this);result.setText(title);result.setTextSize(14);result.setOnClickListener(v->action.run());return result;}
     private void row(LinearLayout body,View...views){body.addView(new ActionRow(this,views));}
-    private void message(String text){if(!closed)new AlertDialog.Builder(this).setMessage(text).setPositiveButton("关闭",null).show();}
+    private void message(String text){if(!closed)Ui.alert(this).setMessage(text).setPositiveButton("关闭",null).show();}
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);
         try{entry=new LibraryStore.Entry(new JSONObject(getIntent().getStringExtra("entry")));}catch(Exception error){finish();return;}
@@ -78,7 +78,7 @@ public final class ReaderActivity extends Activity {
         getWindow().setStatusBarColor(Ui.BG);getWindow().setNavigationBarColor(Ui.BG);getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
         LinearLayout controls=Ui.column(this);controls.setBackgroundColor(android.graphics.Color.WHITE);controls.setPadding(dp(12),dp(8),dp(12),dp(10));
         TextView title=Ui.text(this,entry.title,18);title.setTypeface(null,Typeface.BOLD);title.setSingleLine(true);title.setGravity(Gravity.CENTER);title.setEllipsize(android.text.TextUtils.TruncateAt.END);controls.addView(title);Ui.gap(controls,12);
-        chapterButton=button("章节列表",this::chooseChapter);favoriteButton=button("收藏",this::favorite);modeButton=button("滚动阅读",this::toggleMode);
+        chapterButton=button("章节",this::chooseChapter);chapterButton.setContentDescription("章节列表");favoriteButton=button("收藏",this::favorite);modeButton=button("滚动阅读",this::toggleMode);
         markButton=button("书签",this::showBookmarkInput);controls.addView(new ActionRow(this,chapterButton,favoriteButton,markButton,button("跳转",this::jumpPage)).keepSingleRow());
         viewport=new ReaderViewport(this);viewport.setBackgroundColor(Color.WHITE);viewport.setOnClickListener(v->{if(ready&&!closed){chrome.toggle();updateChromeDescription();}});
         FrameLayout readingArea=new FrameLayout(this);readingArea.addView(viewport,new FrameLayout.LayoutParams(-1,-1));
@@ -151,7 +151,7 @@ public final class ReaderActivity extends Activity {
         if(!ready)return;
         text(pageCounter,(page+1)+"/"+chapters.length);
         int chapter=ReaderRules.chapter(starts,page);
-        text(chapterButton,"章节列表");
+        text(chapterButton,"章节");
         text(status,statusText()+"\n"+(checkStatus.isEmpty()?"点按漫画隐藏或显示工具栏"+(!scroll?(verticalPages?" · 上下滑动翻页":" · 左右滑动翻页"):""):checkStatus));
     }
     private String statusText(){
@@ -346,7 +346,38 @@ public final class ReaderActivity extends Activity {
     private void chooseChapter(){
         if(!ready)return;
         String[] labels=new String[starts.size()];for(int i=0;i<labels.length;i++)labels[i]="第 "+chapters[starts.get(i)]+" 章 · "+((i+1<starts.size()?starts.get(i+1):chapters.length)-starts.get(i))+" 页";
-        new AlertDialog.Builder(this).setTitle("选择章节").setSingleChoiceItems(labels,ReaderRules.chapter(starts,page),(dialog,index)->jumpFromDialog(dialog,starts.get(index))).setNegativeButton("关闭",null).show();
+        int current=ReaderRules.chapter(starts,page);
+        AlertDialog.Builder builder=Ui.alert(this).setTitle("选择章节");
+        ArrayAdapter<String> rows=new ArrayAdapter<String>(builder.getContext(),android.R.layout.select_dialog_item,labels){
+            @Override public View getView(int position,View recycled,ViewGroup parent){
+                LinearLayout row=(LinearLayout)recycled;
+                if(row==null){
+                    row=new LinearLayout(getContext());
+                    row.setGravity(Gravity.CENTER_VERTICAL);
+                    TextView chapter=(TextView)super.getView(position,null,row);
+                    chapter.setTextSize(16);
+                    // The framework sets both View's minimum and TextView's own line box.
+                    chapter.setMinimumHeight(dp(48));
+                    chapter.setMinHeight(dp(48));
+                    chapter.setPadding(dp(24),0,dp(8),0);
+                    row.addView(chapter,new LinearLayout.LayoutParams(0,-2,1));
+                    TextView marker=Ui.text(getContext(),"当前",12);
+                    marker.setTextColor(Ui.MUTED);
+                    marker.setBackground(Ui.shape(getContext(),Ui.BG,12,false));
+                    marker.setPadding(dp(8),dp(2),dp(8),dp(2));
+                    LinearLayout.LayoutParams badge=new LinearLayout.LayoutParams(-2,-2);
+                    badge.rightMargin=dp(20);
+                    row.addView(marker,badge);
+                }
+                ((TextView)row.getChildAt(0)).setText(getItem(position));
+                row.getChildAt(1).setVisibility(position==current?View.VISIBLE:View.GONE);
+                return row;
+            }
+        };
+        AlertDialog chooser=builder
+            .setAdapter(rows,(dialog,index)->jumpFromDialog(dialog,starts.get(index)))
+            .setNegativeButton("关闭",null).show();
+        chooser.getListView().setSelection(current);
     }
     private void toggleMode(){if(ready){if(pager!=null)page=pager.target();scroll=!scroll;buildPages();update();save();}}
     private void showBookmarkInput(){
@@ -360,7 +391,10 @@ public final class ReaderActivity extends Activity {
     }
     private void jumpPage(){
         if(!ready)return;if(bookmarkPanel!=null)bookmarkPanel.dismiss();
-        LinearLayout body=Ui.column(this);EditText input=Ui.input(this,"请输入页码",true);body.addView(input);Ui.gap(body,12);LinearLayout items=Ui.column(this);ScrollView scrollView=new ScrollView(this);scrollView.addView(items);body.addView(scrollView,new LinearLayout.LayoutParams(-1,dp(190)));
+        LinearLayout body=Ui.column(this);EditText input=Ui.input(this,"请输入页码",true);body.addView(input);Ui.gap(body,12);
+        TextView heading=Ui.text(this,"已存书签",12);
+        heading.setTextColor(Ui.MUTED);body.addView(heading);Ui.gap(body,6);
+        LinearLayout items=Ui.column(this);ScrollView scrollView=new ScrollView(this);scrollView.addView(items);body.addView(scrollView,new LinearLayout.LayoutParams(-1,dp(190)));
         final AlertDialog[] targetDialog={null};
         for(int mark:marks){Button item=button(bookmarkNames.getOrDefault(mark,"第 "+(mark+1)+" 页"),()->jumpFromDialog(targetDialog[0],mark));item.setOnLongClickListener(v->{marks.remove(mark);bookmarkNames.remove(mark);save();items.removeView(item);return true;});item.setGravity(Gravity.LEFT|Gravity.CENTER_VERTICAL);item.setBackground(Ui.shape(this,Ui.BG,6,false));items.addView(item);Ui.gap(items,6);}Ui.gap(body,16);
         AlertDialog dialog=Ui.modal(this,body,true);targetDialog[0]=dialog;Button jump=button("跳转",()->{try{int target=Integer.parseInt(input.getText().toString());if(target<1||target>chapters.length)throw new NumberFormatException();jumpFromDialog(dialog,target-1);}catch(NumberFormatException error){input.setError("请输入 1–"+chapters.length+" 的页码");}});Ui.primary(jump);body.addView(Ui.pair(this,jump,button("取消",dialog::dismiss)));dialog.show();
@@ -378,7 +412,7 @@ public final class ReaderActivity extends Activity {
         if(!ready)return;
         if(marks.isEmpty()){message("暂无书签，阅读时点击“添加书签”保存当前页。");return;}
         Integer[] pages=marks.toArray(new Integer[0]);String[] labels=new String[pages.length];for(int i=0;i<pages.length;i++)labels[i]="第 "+chapters[pages[i]]+" 章 · 第 "+pageNumbers[pages[i]]+" 页（总第 "+(pages[i]+1)+" 页）";
-        new AlertDialog.Builder(this).setTitle("书签").setItems(labels,(dialog,index)->new AlertDialog.Builder(this).setTitle(labels[index]).setPositiveButton("跳转",(d,w)->jumpFromDialog(d,pages[index])).setNeutralButton("删除书签",(d,w)->{marks.remove(pages[index]);save();update();}).setNegativeButton("取消",null).show()).setNegativeButton("关闭",null).show();
+        Ui.alert(this).setTitle("书签").setItems(labels,(dialog,index)->Ui.alert(this).setTitle(labels[index]).setPositiveButton("跳转",(d,w)->jumpFromDialog(d,pages[index])).setNeutralButton("删除书签",(d,w)->{marks.remove(pages[index]);save();update();}).setNegativeButton("取消",null).show()).setNegativeButton("关闭",null).show();
     }
     @Override public boolean onKeyDown(int code,android.view.KeyEvent event){if(ready&&(code==KeyEvent.KEYCODE_DPAD_LEFT||code==KeyEvent.KEYCODE_PAGE_UP)){step(-1);return true;}if(ready&&(code==KeyEvent.KEYCODE_DPAD_RIGHT||code==KeyEvent.KEYCODE_PAGE_DOWN)){step(1);return true;}return super.onKeyDown(code,event);}
     @Override protected void onPause(){main.removeCallbacks(savePosition);save();super.onPause();}

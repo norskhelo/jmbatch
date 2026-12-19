@@ -5,9 +5,12 @@ import android.net.Uri;
 import java.io.File;
 import java.util.*;
 
-/** Folders, favorites, then comics; IDs ascending, metadata largest/newest first. */
+/** Folders, favorites, then comics. Only the selected field reverses. */
 final class LibrarySort {
     static List<LibraryStore.Entry> sorted(Context c,List<LibraryStore.Entry> source,String mode)throws java.io.IOException {
+        return sorted(c,source,mode,false);
+    }
+    static List<LibraryStore.Entry> sorted(Context c,List<LibraryStore.Entry> source,String mode,boolean descending)throws java.io.IOException {
         List<LibraryStore.Entry> result=new ArrayList<>(source);
         Map<String,Long> facts=new HashMap<>(),folders=new HashMap<>();
         if(!mode.equals("name")&&!mode.equals("number")) {
@@ -27,11 +30,17 @@ final class LibrarySort {
         Map<LibraryStore.Entry,String[]> names=new IdentityHashMap<>();
         for(LibraryStore.Entry e:source)names.put(e,NameSort.key(e.title));
         Comparator<LibraryStore.Entry> title=(a,b)->NameSort.compare(names.get(a),names.get(b));
-        Comparator<LibraryStore.Entry> within=mode.equals("name")?title:Comparator.<LibraryStore.Entry>comparingLong(e->facts.getOrDefault(e.uri,0L)).reversed().thenComparing(title);
-        if(mode.equals("number")) {
+        Comparator<LibraryStore.Entry> within;
+        if(mode.equals("name")){
+            within=descending?title.reversed():title;
+        }else if(mode.equals("number")){
             Map<LibraryStore.Entry,String> numbers=new IdentityHashMap<>();
             for(LibraryStore.Entry e:source)numbers.put(e,e.isCollection()?null:number(e.id));
-            within=((Comparator<LibraryStore.Entry>)(a,b)->compareNumbers(numbers.get(a),numbers.get(b))).thenComparing(title);
+            within=(a,b)->compareNumbers(numbers.get(a),numbers.get(b),descending);
+            within=within.thenComparing(title);
+        }else{
+            Comparator<LibraryStore.Entry> byValue=Comparator.comparingLong(e->facts.getOrDefault(e.uri,0L));
+            within=(descending?byValue.reversed():byValue).thenComparing(title);
         }
         result.sort(Comparator.<LibraryStore.Entry>comparingInt(e->e.isCollection()?0:e.favorite?1:2).thenComparing(within));
         return result;
@@ -42,11 +51,12 @@ final class LibrarySort {
         int start=0;while(start<value.length()-1&&value.charAt(start)=='0')start++;
         return value.substring(start);
     }
-    private static int compareNumbers(String a,String b) {
+    private static int compareNumbers(String a,String b,boolean descending) {
         if(a==null)return b==null?0:1;
         if(b==null)return -1;
         int length=Integer.compare(a.length(),b.length());
-        return length!=0?length:a.compareTo(b);
+        int comparison=length!=0?length:a.compareTo(b);
+        return descending?-comparison:comparison;
     }
     private static long fact(Context c,LibraryStore.Entry e,String mode) {
         try {

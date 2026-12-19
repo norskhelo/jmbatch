@@ -93,6 +93,9 @@ public final class Ui {
             public void draw(Canvas original){Canvas canvas=original;canvas.save();canvas.translate(getBounds().left,getBounds().top);canvas.scale(getBounds().width()/24f,getBounds().height()/24f);p.setColor(INK);p.setStrokeWidth(1.6f);p.setStyle(Paint.Style.STROKE);p.setStrokeJoin(Paint.Join.ROUND);p.setStrokeCap(Paint.Cap.ROUND);Path path=new Path();
                 if(kind.equals("trash")){path.moveTo(6,8);path.lineTo(7,21);path.lineTo(18,21);path.lineTo(19,8);path.moveTo(4,6);path.lineTo(21,6);path.moveTo(9,6);path.lineTo(9,3);path.lineTo(16,3);path.lineTo(16,6);path.moveTo(10,10);path.lineTo(10,18);path.moveTo(15,10);path.lineTo(15,18);}
                 else if(kind.equals("folder")){path.moveTo(3,20);path.lineTo(3,6);path.lineTo(10,6);path.lineTo(12,9);path.lineTo(22,9);path.lineTo(22,20);path.close();path.moveTo(12,11);path.lineTo(12,18);path.moveTo(8.5f,14.5f);path.lineTo(15.5f,14.5f);}
+                else if(kind.equals("download")){path.moveTo(4,15);path.lineTo(4,20);path.lineTo(20,20);path.lineTo(20,15);path.moveTo(12,3);path.lineTo(12,15);path.moveTo(7,10);path.lineTo(12,15);path.lineTo(17,10);}
+                else if(kind.equals("library")){for(int i=0;i<3;i++){path.moveTo(4+5*i,4);path.lineTo(4+5*i,20);}path.moveTo(17,5);path.lineTo(21,19);}
+                else if(kind.equals("expand")){path.moveTo(6,9);path.lineTo(12,15);path.lineTo(18,9);}
                 else{path.moveTo(6,11);path.lineTo(6,21);path.lineTo(19,21);path.lineTo(19,11);path.moveTo(12.5f,16);path.lineTo(12.5f,3);path.moveTo(8,8);path.lineTo(12.5f,3);path.lineTo(17,8);}
                 canvas.drawPath(path,p);canvas.restore();
             }
@@ -130,9 +133,87 @@ public final class Ui {
         AlertDialog dialog=modal(a,body,true);Button accept=button(a,"确认",()->{dialog.dismiss();yes.run();});primary(accept);
         body.addView(pair(a,accept,button(a,"取消",dialog::dismiss)));dialog.show();return dialog;
     }
-    public static void skin(AlertDialog dialog){
-        if(dialog.getWindow()!=null)dialog.getWindow().setBackgroundDrawable(shape(dialog.getContext(),Color.WHITE,16,true));
-        for(int id:new int[]{-1,-2,-3}){Button b=dialog.getButton(id);if(b!=null){b.setTextColor(INK);b.setTextSize(16);b.setAllCaps(false);compact(b);ViewGroup.LayoutParams p=b.getLayoutParams();p.height=-2;b.setLayoutParams(p);}}
+    /** Style framework actions before the first draw without replacing cancel/show listeners. */
+    static AlertDialog.Builder alert(Context context){
+        return new AlertDialog.Builder(context){
+            @Override public AlertDialog create(){
+                AlertDialog dialog=super.create();
+                styleActions(dialog);
+                return dialog;
+            }
+        };
+    }
+    static void styleActions(AlertDialog dialog){
+        dialog.getWindow().getDecorView().addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
+            @Override public void onViewDetachedFromWindow(View v){}
+            @Override public void onViewAttachedToWindow(View decor){
+                decor.removeOnAttachStateChangeListener(this);
+                Button positive=dialog.getButton(DialogInterface.BUTTON_POSITIVE);
+                Button negative=dialog.getButton(DialogInterface.BUTTON_NEGATIVE);
+                Button neutral=dialog.getButton(DialogInterface.BUTTON_NEUTRAL);
+                int count=0;
+                for(Button b:new Button[]{positive,negative,neutral})if(b!=null&&b.getVisibility()==View.VISIBLE)count++;
+                for(Button b:new Button[]{positive,negative,neutral}){
+                    if(b==null||b.getVisibility()!=View.VISIBLE)continue;
+                    styleAction(b,b==positive&&count>1,count);
+                }
+                ListView list=dialog.getListView();
+                if(list!=null&&list.getChoiceMode()==ListView.CHOICE_MODE_MULTIPLE){
+                    list.setOnHierarchyChangeListener(new ViewGroup.OnHierarchyChangeListener(){
+                        @Override public void onChildViewAdded(View parent,View child){
+                            if(child instanceof CheckedTextView)
+                                ((CheckedTextView)child).setCheckMarkTintList(ColorStateList.valueOf(MUTED));
+                        }
+                        @Override public void onChildViewRemoved(View parent,View child){}
+                    });
+                }
+            }
+        });
+    }
+    private static void styleAction(Button button,boolean primary,int count){
+        Context context=button.getContext();
+        int padding=dp(context,count==3?6:10);
+        button.setAllCaps(false);
+        button.setTextSize(14);
+        button.setTypeface(Typeface.DEFAULT);
+        button.setLetterSpacing(0);
+        button.setSingleLine(false);
+        button.setEllipsize(null);
+        button.setHorizontallyScrolling(false);
+        button.setMinWidth(dp(context,44));
+        button.setMinimumWidth(dp(context,44));
+        button.setStateListAnimator(null);
+        button.setElevation(0);
+        button.setGravity(Gravity.CENTER);
+        button.setBackgroundTintList(null);
+        if(primary)primary(button);else button.setBackground(actionBackground(context));
+        button.setTextColor(new ColorStateList(new int[][]{{-android.R.attr.state_enabled},{}},
+            new int[]{primary?0xffdadce1:0xffa1a5ad,primary?Color.WHITE:INK}));
+        button.setPadding(padding,0,padding,0);
+        compact(button);
+        ViewGroup.LayoutParams params=button.getLayoutParams();
+        params.height=ViewGroup.LayoutParams.WRAP_CONTENT;
+        if(params instanceof ViewGroup.MarginLayoutParams){
+            ViewGroup.MarginLayoutParams margins=(ViewGroup.MarginLayoutParams)params;
+            margins.setMarginStart(dp(context,4));
+            margins.setMarginEnd(dp(context,4));
+            // Baseline alignment also subtracts the bottom margin from a bottom-aligned
+            // button's top edge, clipping the outline against the button bar's padding.
+            if(button.getParent() instanceof LinearLayout)
+                ((LinearLayout)button.getParent()).setBaselineAligned(false);
+            margins.topMargin=dp(context,4);
+            margins.bottomMargin=dp(context,4);
+        }
+        button.setLayoutParams(params);
+    }
+    static Drawable actionBackground(Context context){
+        return new RippleDrawable(ColorStateList.valueOf(0x18777777),shape(context,0xfffafafb,9,true),null);
+    }
+    static CheckBox checkBox(Context context){
+        CheckBox box=new CheckBox(context);
+        box.setTextColor(INK);
+        box.setButtonTintList(ColorStateList.valueOf(MUTED));
+        return box;
     }
     public static void notice(Activity a,String message){
         ViewGroup decor=decor(a);TextView label=text(a,message,14);label.setGravity(Gravity.CENTER);int p=dp(a,14);label.setPadding(p,p,p,p);label.setBackground(shape(a,Color.WHITE,12,true));label.setElevation(dp(a,6));

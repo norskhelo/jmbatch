@@ -53,7 +53,7 @@ public final class SavedDirectory {
             externalFallback("未找到可用的系统文件管理器。请选择其他打开方式。",document);
         else if(result==SystemDirectory.HOME){
             Toast.makeText(activity,"已打开系统文件管理器；若未定位，请手动进入保存目录。",Toast.LENGTH_LONG).show();
-            new AlertDialog.Builder(activity).setTitle("保存目录位置")
+            Ui.alert(activity).setTitle("保存目录位置")
                 .setMessage("已打开系统文件管理器。此设备不支持直接定位到该目录，请手动打开以下位置：\n\n"+location()+
                     "\n\n若应用目录不可见，可使用文档管理或应用内查看；也可在首页选择可见的公共文件夹用于后续下载。")
                 .setPositiveButton("确定",null)
@@ -63,8 +63,8 @@ public final class SavedDirectory {
     }
 
     private void externalFallback(String message,Uri document){
-        if(document==null){new AlertDialog.Builder(activity).setTitle("打开保存目录").setMessage(message).setPositiveButton("关闭",null).show();return;}
-        new AlertDialog.Builder(activity).setTitle(message)
+        if(document==null){Ui.alert(activity).setTitle("打开保存目录").setMessage(message).setPositiveButton("关闭",null).show();return;}
+        Ui.alert(activity).setTitle(message)
             .setItems(new String[]{"系统文档管理","选择其他应用","应用内查看当前目录"},(d,index)->{
                 if(index==0){
                     if(!SystemDirectory.open(activity,SystemDirectory.directory(document),true)&&
@@ -96,9 +96,9 @@ public final class SavedDirectory {
         list.setOnItemClickListener((p,v,position,id)->{
             Item item=items.get(position);
             if(item.directory){parents.add(item);load();}
-            else new AlertDialog.Builder(activity).setTitle(item.name).setItems(new String[]{"打开文件","分享文件"},(d,index)->open(item,index==1)).show();
+            else Ui.alert(activity).setTitle(item.name).setItems(new String[]{"打开文件","分享文件"},(d,index)->open(item,index==1)).show();
         });
-        dialog=new AlertDialog.Builder(activity).setTitle("漫画保存目录").setView(form).setNegativeButton("关闭",null).create();
+        dialog=Ui.alert(activity).setTitle("漫画保存目录").setView(form).setNegativeButton("关闭",null).create();
         dialog.setOnDismissListener(d->{generation++; if(cancellation!=null)cancellation.cancel();});
         dialog.show(); load();
     }

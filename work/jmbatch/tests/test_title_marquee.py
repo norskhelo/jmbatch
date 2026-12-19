@@ -31,7 +31,7 @@ class TitleMarqueeTest(unittest.TestCase):
         started=long.started
         self.view.item('0',values=('★','0','完整的长标题\nwith a long ending 终点','ZIP'));self.root.update()
         self.assertIs(long,self.view.title_views['0']);self.assertEqual(long.started,started)
-        self.assertEqual(long.winfo_width(),int(self.view.cell_width-22))
+        self.assertEqual(long.winfo_width(),self.view.cover_width)
         self.assertEqual(long.winfo_height(),self.view.tile_font.metrics('linespace'))
 
     def test_title_pointer_events_keep_parent_coordinates_and_scroll(self):

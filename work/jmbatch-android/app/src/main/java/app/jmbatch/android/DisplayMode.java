@@ -15,6 +15,7 @@ public final class DisplayMode {
         RadioGroup group=new RadioGroup(context);group.setOrientation(LinearLayout.HORIZONTAL);
         for(boolean tile:new boolean[]{false,true}){
             RadioButton button=new RadioButton(context);button.setId(View.generateViewId());
+            button.setTextColor(Ui.INK);button.setButtonTintList(android.content.res.ColorStateList.valueOf(Ui.MUTED));
             button.setText(tile?"平铺":"列表");button.setTag(tile);group.addView(button);
             if(tile==tiles(context,key))group.check(button.getId());
         }

@@ -24,11 +24,11 @@ public final class CleanupScreen {
         final List<Store.Task> tasks;
         synchronized(store){
             if(store.running||store.libraryBusy||!store.activeKeys.isEmpty()){
-                new AlertDialog.Builder(activity).setTitle("清理下载缓存").setMessage("请先暂停全部下载，等待请求及文件操作结束。").setPositiveButton("确定",null).show();return;
+                Ui.alert(activity).setTitle("清理下载缓存").setMessage("请先暂停全部下载，等待请求及文件操作结束。").setPositiveButton("确定",null).show();return;
             }
             store.libraryBusy=true;tasks=selected==null?store.snapshot():Collections.singletonList(selected);
         }
-        AlertDialog dialog=new AlertDialog.Builder(activity).setTitle("清理下载缓存")
+        AlertDialog dialog=Ui.alert(activity).setTitle("清理下载缓存")
             .setMessage("正在清理…\n保留已保存文件和继续下载所需的数据。")
             .setCancelable(false).setPositiveButton("关闭",null).create();
         dialog.show();dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);

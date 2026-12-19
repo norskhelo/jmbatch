@@ -1,10 +1,11 @@
 """Main page composition; queue operations remain owned by App and Engine."""
 import tkinter as tk
-from tkinter import ttk,messagebox
+from tkinter import ttk
+import ui_messages as messagebox
 from display_view import DisplayView
 from ui_common import *
 from core import VERSION
-from download_display import percent,format_speed,size_text,failure_text
+from download_display import percent,format_speed,format_size,failure_text
 
 
 class DownloadList(DisplayView):
@@ -12,7 +13,10 @@ class DownloadList(DisplayView):
         self.app=app
         super().__init__(parent,kind='download',**kwargs)
         self.canvas.configure(bg='white')
-        self.tile_font.configure(size=12)
+        self.tile_font.configure(size=11)
+        self.title_font=tkfont.Font(self,family='Microsoft YaHei UI',size=13,weight='bold')
+        self.line_height=self.tile_font.metrics('linespace')
+        self.title_height=self.title_font.metrics('linespace')
         self.press_job=None;self.pressed=None;self.held=False
         self.bind('<ButtonPress-1>',self.press)
         self.bind('<ButtonRelease-1>',self.release)
@@ -21,7 +25,10 @@ class DownloadList(DisplayView):
         self.bind('<Button-3>',self.context)
 
     def _resize(self,event=None):
-        position=self.item_position();self.columns=1;self.cell_width=max(1,self.canvas.winfo_width());self.cell_height=142
+        position=self.item_position()
+        self.columns=1
+        self.cell_width=max(1,self.canvas.winfo_width())
+        self.cell_height=max(110,self.title_height+3*self.line_height+28)
         self._extent();self.move_to_index(position);self._schedule()
 
     def _paint(self):
@@ -34,31 +41,57 @@ class DownloadList(DisplayView):
             task=tasks.get(key)
             if not task:continue
             y=keys.index(key)*self.cell_height;data=self.item(key)
-            if self.app.selecting and key in chosen:rounded(self.canvas,3,y+3,width-8,132,10,fill='#f0f0f3',outline='')
-            if keys.index(key):self.canvas.create_line(4,y+1,width-8,y+1,fill=LINE)
+            if self.app.selecting and key in chosen:
+                rounded(self.canvas,0,y+3,width-4,self.cell_height-6,10,fill='#f0f0f3',outline='')
+            if y:self.canvas.create_line(0,y,width-4,y,fill=LINE)
             if data['image']:
                 from PIL import ImageTk,Image
                 name=data['image'][0];picture=getattr(self,'row_images',{}).get(name)
                 if picture is None:
-                    source=tk.PhotoImage(master=self);self.tk.call(str(source),'copy',name);picture=ImageTk.PhotoImage(ImageTk.getimage(source).resize((80,100),Image.Resampling.LANCZOS),master=self)
-                pictures[name]=picture;self.canvas.create_image(44,y+66,image=picture)
-            title=self._lines(task.title if task.title else 'JM'+task.album_id,max(40,width-172),1)
-            self.canvas.create_text(108,y+16,text=title,anchor='nw',font=('Microsoft YaHei UI',12,'bold'),fill=INK)
-            self.canvas.create_text(width-28,y+18,text='⋯',anchor='ne',font=('Segoe UI',19),fill=MUTED)
-            status=str(data['values'][2]);progress=f'{task.done}/{task.total}' if task.total else ''
-            self.canvas.create_text(108,y+48,text=f'{status}'+('  ·  '+progress if task.status!='done' and progress else ''),anchor='nw',fill=MUTED,font=self.tile_font)
-            edge=width-(44 if self.app.selecting else 12)
-            self.canvas.create_text(edge,y+48,text=f'{percent(task.done,task.total,task.status):.0f}%',anchor='ne',fill=MUTED,font=self.tile_font)
-            x1,x2=108,max(110,edge);rounded(self.canvas,x1,y+75,x2-x1,9,4,fill=LINE,outline='')
-            amount=percent(task.done,task.total,task.status)/100
-            if amount:rounded(self.canvas,x1,y+75,max(1,(x2-x1)*amount),9,4,fill=ACCENT,outline='')
-            from download_display import format_size
-            total=task.result_bytes if task.status=='done' and task.result_bytes else round(task.image_bytes*task.total/task.done) if task.done and task.total else 0
-            detail=f'{format_size(task.result_bytes if task.status=="done" and task.result_bytes else task.image_bytes)} / {format_size(total) if total else "—"}'
-            if task.status in ('running','resetting'):detail+=' · '+format_speed(task.speed)
+                    source=tk.PhotoImage(master=self)
+                    self.tk.call(str(source),'copy',name)
+                    picture=ImageTk.PhotoImage(ImageTk.getimage(source).resize((66,88),Image.Resampling.LANCZOS),master=self)
+                pictures[name]=picture
+                self.canvas.create_image(34,y+self.cell_height/2,image=picture)
+            left,edge=80,width-(40 if self.app.selecting else 10)
+            space=max(1,edge-left)
             failure=failure_text(task.status,task.error,task.phase)
-            self.canvas.create_text(108,y+(92 if failure else 96),text=self._lines(failure or detail,max(40,edge-108),2 if failure else 1),anchor='nw',fill='#b42336' if failure else MUTED,font=self.tile_font)
-            if self.app.selecting:self.selection_effects.draw(self.canvas,key,width-33,y+63,key in chosen)
+            reason=self._lines(failure.removeprefix('失败原因：'),space,2) if failure else ''
+            lines=3 if '\n' in reason else 2
+            top=y+(self.cell_height-self.title_height-lines*self.line_height-18)//2
+            title=self._lines(task.title or 'JM'+task.album_id,space,1,self.title_font)
+            self.canvas.create_text(left,top,text=title,anchor='nw',font=self.title_font,fill=INK)
+            active=task.status in ('running','resetting')
+            finished=task.status=='done'
+            status=str(data['values'][2])
+            color='#b42336' if failure else BLUE if active else '#545e70'
+            state_y=top+self.title_height+3
+            self.canvas.create_text(left,state_y,text=status,anchor='nw',fill=color,font=self.tile_font)
+            amount=percent(task.done,task.total,task.status)
+            label='100%' if finished else f'{min(99,round(amount))}%' if task.total else ''
+            self.canvas.create_text(edge,state_y,text=label,anchor='ne',fill=INK,font=self.tile_font)
+            if task.total or task.done:
+                count=f'{task.done}/{task.total or "?"} 张'
+                start=left+self.tile_font.measure(status)+10
+                room=edge-start-self.tile_font.measure(label)-6
+                if room>12:self.canvas.create_text(start,state_y,text=self._lines(count,room,1),anchor='nw',fill=MUTED,font=self.tile_font)
+            bar_y=state_y+self.line_height+5
+            rounded(self.canvas,left,bar_y,space,5,2,fill='#e4e8ee',outline='')
+            if amount:
+                rounded(self.canvas,left,bar_y,max(1,space*amount/100),5,2,fill=BLUE if active else '#969ead',outline='')
+            detail_y=bar_y+10
+            if failure:
+                self.canvas.create_text(left,detail_y,text=reason,anchor='nw',fill='#b42336',font=self.tile_font)
+            else:
+                speed=format_speed(task.speed) if active else ''
+                room=space-self.tile_font.measure(speed)-8
+                detail=format_size(task.result_bytes or task.image_bytes) if finished else format_size(task.image_bytes)
+                if not finished:
+                    estimate=format_size(task.image_bytes*task.total/task.done) if task.done and task.total else '—'
+                    if self.tile_font.measure(detail+' / '+estimate)<=room:detail+=' / '+estimate
+                self.canvas.create_text(left,detail_y,text=self._lines(detail,room,1),anchor='nw',fill=MUTED,font=self.tile_font)
+                if speed:self.canvas.create_text(edge,detail_y,text=speed,anchor='ne',fill=MUTED,font=self.tile_font)
+            if self.app.selecting:self.selection_effects.draw(self.canvas,key,width-30,y+self.cell_height/2-10,key in chosen)
         self.row_images=pictures
         if self.selection_effects.end() and self.paint_timer is None:self.paint_timer=self.after(16,self._paint)
 
@@ -75,8 +108,11 @@ class DownloadList(DisplayView):
         if self.pressed and (abs(event.x-self.pressed[1])+abs(event.y-self.pressed[2])>12):self.cancel_press();self.pressed=None
 
     def long_press(self):
-        self.press_job=None;self.held=True;self.app.selecting=True
-        self.selection_add(self.pressed[0]);show_selection(self.app)
+        self.press_job=None;self.held=True
+        if self.app.selecting:self.selection_add(self.pressed[0])
+        else:self.selection_set(self.pressed[0])
+        self.app.selecting=True
+        show_selection(self.app)
 
     def release(self,event):
         self.cancel_press()
@@ -84,7 +120,6 @@ class DownloadList(DisplayView):
         key=self.pressed[0];self.pressed=None
         if not key or key!=self.identify_at(event.x,event.y):return 'break'
         if self.app.selecting:self.selection_toggle(key);show_selection(self.app);return 'break'
-        if event.x>self.canvas.winfo_width()-60:task_menu(self.app,key,event.x_root,event.y_root);return 'break'
         self.selection_set(key);task=self.app.selected_task()
         if task.status in ('running','resetting'):self.app.engine.pause_one(key)
         elif task.status=='failed':self.app.retry()
@@ -102,30 +137,29 @@ def build(app):
     app.selecting=False;app.previous_states={};app.library_visible=False
     height=min(940,app.root.winfo_screenheight()-100);app.root.minsize(480,640);app.root.geometry(f'{int(height*.735)}x{height}')
     outer=app.main_page=ttk.Frame(app.root,padding=12,style='Page.TFrame');outer.pack(fill='both',expand=True)
-    header=ttk.Frame(outer,style='Page.TFrame');header.pack(fill='x',pady=(0,16))
+    header=ttk.Frame(outer,style='Page.TFrame');header.pack(fill='x',pady=(0,10))
     brand=ttk.Frame(header,style='Page.TFrame');brand.pack(side='left');ttk.Label(brand,text='JM Batch',font=('Segoe UI',26,'bold'),style='Page.TLabel').pack(anchor='w');ttk.Label(brand,text=f'ver {VERSION}',foreground=MUTED,style='Page.TLabel').pack(anchor='w')
-    app.settings_button=square_button(ttk.Button(header,text='⚙',style='SmallIcon.TButton',command=app.settings_dialog),content_font=SMALL_ICON_FONT);app.settings_button.pack(side='right',anchor='s')
+    app.settings_button=square_button(ttk.Button(header,text='⚙',style='SmallIcon.TButton',command=app.settings_dialog),font=CONTROL_FONT,content_font=SMALL_ICON_FONT)
+    app.settings_button.pack(side='right')
     app.update_button=ttk.Button(header);app.cleanup_button=ttk.Button(header)
     app.output_var=tk.StringVar(value=app.engine.settings.output);app.format_var=tk.StringVar(value=app.engine.settings.format)
     app.range_start=tk.StringVar();app.range_end=tk.StringVar()
     app.pages=ttk.Frame(outer);app.pages.pack(fill='both',expand=True)
     app.pages.bind('<Configure>',lambda e:align_page_exchange(app))
     app.root.bind('<Configure>',lambda e:align_page_exchange(app) if e.widget==app.root else None,add='+')
-    app.page_offset=140
-    app.download_panel=Panel(app.pages,connected_top=True);body=app.download_panel.body
-    ttk.Label(body,text='下载页面',font=('Microsoft YaHei UI',20,'bold')).pack(anchor='w',pady=(0,12))
+    app.page_offset=52
+    app.download_panel=Panel(app.pages,padding=16,connected_top=True);body=app.download_panel.body
+    app.summary=tk.StringVar();app.speed_text=tk.StringVar()
+    heading=ttk.Frame(body);heading.pack(fill='x',pady=(0,10))
+    ttk.Label(heading,text='下载',font=('Microsoft YaHei UI',18,'bold')).pack(side='left')
+    app.total_speed_label=ttk.Label(heading,textvariable=app.speed_text,foreground=INK,font=('Microsoft YaHei UI',11,'bold'))
+    app.total_speed_label.pack(side='right',padx=(10,0))
     bar=app.download_toolbar=ttk.Frame(body);bar.pack(fill='x')
     app.start_button=ttk.Button(bar,text='开始全部',style='Accent.TButton',command=lambda:app.pause() if app.engine.running else app.start());app.start_button.pack(side='left')
     icon_button(bar,'trash','清除下载记录',lambda:clear_history(app)).pack(side='left',padx=10)
     app.pause_button=ttk.Button(bar);app.cancel_button=ttk.Button(bar)
-    app.summary=tk.StringVar();app.speed_text=tk.StringVar()
-    list_panel=Panel(body,padding=22);list_panel.configure(bg='white');list_panel.pack(fill='both',expand=True,pady=(18,12))
-    list_heading=ttk.Frame(list_panel.body);list_heading.pack(fill='x',pady=(0,12))
-    ttk.Label(list_heading,text='下载列表',font=('Microsoft YaHei UI',14,'bold')).pack(side='left')
-    app.total_speed_label=ttk.Label(list_heading,textvariable=app.speed_text,foreground=INK)
-    app.total_speed_label.pack(side='right',padx=(12,0))
-    footer=ttk.Frame(list_panel.body);footer.pack(side='bottom',fill='x',pady=(8,0))
-    holder=ttk.Frame(list_panel.body);holder.pack(fill='both',expand=True)
+    tk.Frame(body,bg=LINE,height=1).pack(fill='x',pady=(12,0))
+    holder=ttk.Frame(body);holder.pack(fill='both',expand=True)
     columns=('id','title','status','progress','size','format','resets');app.tree=DownloadList(holder,app,columns=columns,show='tree headings',selectmode='none')
     from download_covers import DownloadCovers
     app.download_covers=DownloadCovers(app.tree,app.home)
@@ -134,13 +168,17 @@ def build(app):
         scroll.set(first,last)
         if float(first)>0 or float(last)<1:scroll.pack(side='right',fill='y')
         else:scroll.pack_forget()
+    fab_size=max(52,control_height(holder,('Segoe UI',18)))
     app.tree.configure(yscrollcommand=scrolled);app.tree.pack(fill='both',expand=True);app.tree.set_mode('tiles')
-    fab_size=control_height(list_panel,ADD_ACTION_FONT)
-    footer.configure(height=fab_size)
-    fab_width=fab_size
-    fab=tk.Canvas(list_panel,width=fab_width,height=fab_size,bg='white',highlightthickness=0,takefocus=True,cursor='hand2')
-    fab.create_oval(1,1,fab_width-1,fab_size-1,fill=ACCENT,outline=ACCENT);fab.create_text(fab_width/2,fab_size/2,text='＋',font=ADD_ACTION_FONT,fill='white');app.add_button=fab
-    fab.place(relx=1,rely=1,x=-26,y=-25,anchor='se');fab.bind('<Button-1>',lambda e:add_dialog(app));fab.bind('<Return>',lambda e:add_dialog(app));fab.bind('<space>',lambda e:add_dialog(app))
+    fab=app.add_button=tk.Canvas(holder,width=fab_size,height=fab_size,bg='white',highlightthickness=0,takefocus=True,cursor='hand2')
+    fab.create_oval(1,1,fab_size-1,fab_size-1,fill='#50596b',outline='')
+    mid=fab_size/2
+    fab.create_line(mid-10,mid,mid+10,mid,fill='white',width=2)
+    fab.create_line(mid,mid-10,mid,mid+10,fill='white',width=2)
+    # The button floats over the viewport. Only the end of the scrollable content has clearance.
+    position_add_button(app)
+    for event in ('<Button-1>','<Return>','<space>'):fab.bind(event,lambda e:add_dialog(app))
+    fab.bind('<MouseWheel>',app.tree._wheel)
     app.task_sheet=Panel(app.download_panel,padding=20,height=160);app.selection_count=tk.StringVar();ttk.Label(app.task_sheet.body,textvariable=app.selection_count,anchor='center',font=('Microsoft YaHei UI',12,'bold')).pack(fill='x')
     actions(app.task_sheet.body,'删除任务','返回',lambda:remove_selected(app),lambda:exit_selection(app))
     # Keep existing diagnostic widgets as a model, accessed from the task menu.
@@ -149,12 +187,13 @@ def build(app):
     from library_ui import LibraryWindow
     app.library_window=LibraryWindow(app,app.pages)
     app.page_exchange=None;app.page_animation=None
-    app.seam_canvas=tk.Canvas(app.pages,highlightthickness=0,bg='white',cursor='hand2')
-    app.seam_canvas.bind('<ButtonRelease-1>',lambda e:show_library(app) if not app.library_visible else hide_library(app,back=False))
+    app.seam_canvas=tk.Canvas(app.pages,highlightthickness=0,bg='white',cursor='hand2',takefocus=True)
+    def toggle(event):
+        if app.page_exchange is None:set_front_page(app,not app.library_visible)
+        return 'break'
+    for event in ('<ButtonRelease-1>','<Return>','<space>'):app.seam_canvas.bind(event,toggle)
     bind_page_switch(app,app.download_panel,False)
     bind_page_switch(app,app.library_window.window,True)
-    app.library_window.sort_button.master.bind('<Configure>',lambda e:align_page_exchange(app))
-    app.download_toolbar.bind('<Configure>',lambda e:align_page_exchange(app))
     app.root.after_idle(lambda:layout_live_pages(app))
 
 
@@ -177,14 +216,27 @@ def add_dialog(app):
     actions(body,'添加','返回',accept,window.destroy)
 
 
+def position_add_button(app):
+    if app.selecting:
+        app.add_button.place_forget()
+        app.tree.bottom_inset=int(app.task_sheet.cget('height'))+4
+    else:
+        app.add_button.place(relx=1,rely=1,x=-14,y=-4,anchor='se')
+        app.tree.bottom_inset=int(app.add_button.cget('height'))+14
+
+
 def show_selection(app):
     app.selection_count.set(f'已选中{len(app.tree.selection())}项')
-    if not app.task_sheet.winfo_ismapped():slide_sheet(app.task_sheet)
+    if not app.task_sheet.winfo_ismapped():
+        position_add_button(app)
+        slide_sheet(app.task_sheet,bottom=lambda:app.download_panel.content_height)
     app.tree._schedule()
 
 
 def exit_selection(app):
-    app.selecting=False;app.tree.selection_remove(app.tree.selection());app.task_sheet.place_forget();app.tree._schedule()
+    app.selecting=False;app.tree.selection_remove(app.tree.selection());app.task_sheet.place_forget()
+    position_add_button(app)
+    app.tree._schedule()
 
 
 def reset_page(app,library):
@@ -196,8 +248,8 @@ def reset_page(app,library):
         exit_selection(app);app.tree.focus('');app.tree.yview_moveto(0)
 
 
-def remove_selected(app):
-    keys=set(app.tree.selection())
+def remove_selected(app,keys=None):
+    keys=set(app.tree.selection() if keys is None else keys)
     if any(t.key in keys and t.status in ('running','resetting','cancelling','cancel_failed') for t in app.engine.tasks):messagebox.showinfo('请先暂停','等待选中的任务停止后再删除记录。',parent=app.root);return
     def remove():
         app.engine.library.sync(app.engine.tasks);app.engine.tasks[:]=[t for t in app.engine.tasks if t.key not in keys];app.engine.save();exit_selection(app);app.render()
@@ -206,7 +258,7 @@ def remove_selected(app):
 
 def clear_history(app):
     keys=[t.key for t in app.engine.tasks if t.status in ('done','cancelled')]
-    app.tree.selection_set(keys);remove_selected(app)
+    remove_selected(app,keys)
 
 
 def task_menu(app,key,x,y):
@@ -251,30 +303,35 @@ def native_page_alpha(widget,alpha):
     widget._page_alpha=alpha
 
 
-def page_header_bottom(app, library):
-    page=app.library_window.window if library else app.download_panel
-    controls=(app.library_window.sort_button,app.library_window.new_collection_button) if library else app.download_toolbar.winfo_children()
-    return max(control.winfo_rooty()-page.winfo_rooty()+max(control.winfo_height(),control.winfo_reqheight()) for control in controls)
+def page_tab_height(app,height):
+    return min(max(50,control_height(app.pages,('Microsoft YaHei UI',16))),height//2)
 
 
 def layout_live_pages(app):
     if not hasattr(app,'library_window'):return
     width,height=app.pages.winfo_width(),app.pages.winfo_height()
     if width<2 or height<2:return
-    header=max(page_header_bottom(app,True),page_header_bottom(app,False))
-    app.page_offset=min(header+8,height//2)
+    app.page_offset=page_tab_height(app,height)
     app.page_size=(width,height)
     for page,surface in ((app.download_panel,app.download_panel),(app.library_window.window,app.library_window.surface)):
         page.place(x=0,width=width,height=height+28,relwidth=0,relheight=0)
         surface.content_height=height-app.page_offset
         surface.itemconfigure(surface.item,height=max(1,surface.content_height-2*surface.padding))
     app.library_window.page_content_height=height-app.page_offset
+    if app.selecting:app.task_sheet.place_configure(y=app.download_panel.content_height-1)
     # Clip the persistent child pages at the common viewport, including its lower corners.
     import ctypes
     from ctypes import wintypes
     gdi=ctypes.windll.gdi32;user=ctypes.windll.user32
     gdi.CreateRoundRectRgn.restype=ctypes.c_void_p;gdi.DeleteObject.argtypes=[ctypes.c_void_p]
     user.SetWindowRgn.argtypes=[wintypes.HWND,ctypes.c_void_p,wintypes.BOOL]
+    if not getattr(app.add_button,'rounded',False):
+        # Match the hit region to the circle, leaving the list visible at its corners.
+        gdi.CreateEllipticRgn.restype=ctypes.c_void_p
+        side=int(app.add_button.cget('height'))
+        circle=gdi.CreateEllipticRgn(0,0,side+1,side+1)
+        if user.SetWindowRgn(app.add_button.winfo_id(),circle,True):app.add_button.rounded=True
+        else:gdi.DeleteObject(circle)
     region=gdi.CreateRoundRectRgn(0,0,width+1,height+1,36,36)
     if not user.SetWindowRgn(app.pages.winfo_id(),region,True):gdi.DeleteObject(region)
     settle_live_pages(app)
@@ -289,25 +346,34 @@ def settle_live_pages(app):
 
 
 def paint_live_seam(app):
-    # Fit the seam below the rear toolbar so compact spacing keeps its icons clear.
-    if not hasattr(app,'seam_canvas') or getattr(app,'page_exchange',None) is not None:return
-    # Keep the last valid seam while the home page is offscreen behind settings.
+    """Expose one page switch, keeping the covered toolbar out of the hit area."""
+    if not hasattr(app,'seam_canvas') or app.page_exchange is not None:return
     if getattr(app,'settings_page',None) is not None:return
-    from PIL import Image,ImageGrab,ImageFilter,ImageTk,ImageDraw
-    app.seam_canvas.place_forget();app.root.update_idletasks()
-    if getattr(app,'page_exchange',None) is not None:return
-    width,height=app.pages.winfo_width(),app.pages.winfo_height()
-    if width<30 or height<60:return
-    rear=app.download_panel if app.library_visible else app.library_window.window
-    band=max(0,min(54,app.page_offset-page_header_bottom(app,not app.library_visible)-4));top=app.page_offset-band
-    if band<1:return
-    picture=ImageGrab.grab(window=rear.winfo_id()).crop((14,top,width-14,app.page_offset)).convert('RGB')
-    mask=Image.new('L',picture.size);draw=ImageDraw.Draw(mask)
-    for y in range(band):draw.line((0,y,picture.width,y),fill=round(255*y/max(1,band-1)))
-    softened=Image.composite(picture.filter(ImageFilter.GaussianBlur(1.8)),picture,mask)
-    fade=mask.point(lambda value:max(0,value*2-255));picture=Image.composite(Image.new('RGB',picture.size,'white'),softened,fade)
-    app.seam_image=ImageTk.PhotoImage(picture,master=app.root);app.seam_canvas.delete('all');app.seam_canvas.create_image(0,0,image=app.seam_image,anchor='nw')
-    app.seam_canvas.place(x=14,y=top,width=width-28,height=band);tk.Misc.lift(app.seam_canvas)
+    tab=app.seam_canvas
+    width=app.pages.winfo_width()
+    if width<30:return
+    middle=app.page_offset//2
+    tab.delete('all')
+    # Continue the card outline around the white switch without a bottom rule.
+    tab.create_line(0,app.page_offset,0,18,fill=LINE)
+    tab.create_arc(0,0,36,36,start=90,extent=90,style='arc',outline=LINE)
+    tab.create_line(18,0,width-18,0,fill=LINE)
+    tab.create_arc(width-37,0,width-1,36,start=0,extent=90,style='arc',outline=LINE)
+    tab.create_line(width-1,18,width-1,app.page_offset,fill=LINE)
+    color='#57647a'
+    def line(*points):
+        tab.create_line(*points,fill=color,width=2,joinstyle='round',capstyle='round')
+    if app.library_visible:
+        line(27,middle-8,27,middle+2)
+        line(22,middle-2,27,middle+3,32,middle-2)
+        line(19,middle+3,19,middle+7,35,middle+7,35,middle+3)
+    else:
+        for x in (19,24,29):line(x,middle-7,x,middle+7)
+        line(32,middle-6,36,middle+6)
+    tab.create_text(47,middle,text='下载' if app.library_visible else '漫画库',anchor='w',font=('Microsoft YaHei UI',12,'bold'),fill=color)
+    line(width-34,middle-3,width-28,middle+3,width-22,middle-3)
+    tab.place(x=0,y=0,relwidth=1,height=app.page_offset)
+    tk.Misc.lift(tab)
 
 
 def show_library(app,animate=True):set_front_page(app,True,animate)
@@ -360,8 +426,7 @@ def finish_page_exchange(app):
 def align_page_exchange(app):
     if not hasattr(app,'library_window'):return
     size=(app.pages.winfo_width(),app.pages.winfo_height())
-    header=max(page_header_bottom(app,True),page_header_bottom(app,False))
-    offset=min(header+8,size[1]//2)
+    offset=page_tab_height(app,size[1])
     if size!=getattr(app,'page_size',None) or offset!=app.page_offset:
         finish_page_exchange(app);layout_live_pages(app)
 

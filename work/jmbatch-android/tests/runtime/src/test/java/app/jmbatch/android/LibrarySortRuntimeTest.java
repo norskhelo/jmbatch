@@ -55,6 +55,7 @@ public class LibrarySortRuntimeTest {
         List<LibraryStore.Entry> source=new ArrayList<>();
         for(String[] row:data)source.add(new LibraryStore.Entry(row[0],row[1],"content://unavailable/"+row[1],"","","zip",false));
         assertEquals(Arrays.asList("zero","two-a","two-z","ten","huge","invalid","missing"),titles(LibrarySort.sorted(context,source,"number")));
+        assertEquals(Arrays.asList("huge","ten","two-a","two-z","zero","invalid","missing"),titles(LibrarySort.sorted(context,source,"number",true)));
         source.add(new LibraryStore.Entry("100","favorite","content://unavailable/favorite","","","zip",true));
         source.add(new LibraryStore.Entry("","fav unknown","content://unavailable/unknown","","","zip",true));
         source.add(new LibraryStore.Entry("1","Z folder","collection:z","","","collection",false));
@@ -63,7 +64,7 @@ public class LibrarySortRuntimeTest {
         assertEquals("ten",source.get(0).title);
     }
 
-    @Test public void numberMenuSortsImmediatelyAndRepeatedChoiceDoesNotToggle()throws Exception {
+    @Test public void numberMenuSortsImmediatelyAndRepeatedChoiceReverses()throws Exception {
         for(String id:new String[]{"10","2","0002"}) {
             LibraryStore.Entry e=book(id,false,1,"");
         }
@@ -76,11 +77,11 @@ public class LibrarySortRuntimeTest {
         try {
             for(int repeat=0;repeat<2;repeat++) {
                 ((Button)field(screen,"sortButton")).performClick();PopupMenu popup=ShadowPopupMenu.getLatestPopupMenu();
-                assertEquals(5,popup.getMenu().size());assertEquals("序号",popup.getMenu().getItem(4).getTitle().toString());
+                assertEquals(5,popup.getMenu().size());assertEquals(repeat==0?"序号":"序号  ↑",popup.getMenu().getItem(4).getTitle().toString());
                 shadowOf(popup).getOnMenuItemClickListener().onMenuItemClick(popup.getMenu().getItem(4));popup.dismiss();
                 assertEquals("number",field(screen,"sort"));assertFalse((Boolean)field(screen,"loading"));
                 @SuppressWarnings("unchecked") List<LibraryStore.Entry> entries=(List<LibraryStore.Entry>)field(screen,"entries");
-                assertEquals(Arrays.asList("0002","2","10"),titles(entries));
+                assertEquals(repeat==0?Arrays.asList("0002","2","10"):Arrays.asList("10","0002","2"),titles(entries));
             }
         }finally{release.countDown();}
     }
@@ -144,8 +145,8 @@ public class LibrarySortRuntimeTest {
         assertEquals(Arrays.asList("A folder","Empty","Z folder","C favorite","D favorite","A ordinary","B ordinary"),titles(LibrarySort.sorted(context,source,"name")));
         for(String mode:new String[]{"size","time","chapters"}) {
             List<String> expected=Arrays.asList("A folder","Z folder","Empty","C favorite","D favorite","A ordinary","B ordinary");
-            assertEquals(mode,expected,titles(LibrarySort.sorted(context,source,mode)));
-            assertEquals(mode,expected,titles(LibrarySort.sorted(context,source,mode)));
+            assertEquals(mode,Arrays.asList("Empty","Z folder","A folder","D favorite","C favorite","B ordinary","A ordinary"),titles(LibrarySort.sorted(context,source,mode)));
+            assertEquals(mode,expected,titles(LibrarySort.sorted(context,source,mode,true)));
         }
         assertEquals(Arrays.asList("member z"),titles(LibrarySort.sorted(context,library.browse("",false,z),"chapters")));
         assertEquals(7,source.size());
@@ -157,7 +158,7 @@ public class LibrarySortRuntimeTest {
         if(view instanceof ViewGroup)for(int i=0;i<((ViewGroup)view).getChildCount();i++){Button b=button(((ViewGroup)view).getChildAt(i),description);if(b!=null)return b;}
         return null;
     }
-    @Test public void toolbarKeepsIconAndRepeatedMenuChoiceStaysAscending()throws Exception {
+    @Test public void toolbarKeepsIconAndRepeatedMenuChoiceReverses()throws Exception {
         library.createCollection("Z folder");book("Z favorite",true,1,"");book("A favorite",true,1,"");book("A ordinary",false,1,"");library.importFound(comics);
         controller=Robolectric.buildActivity(Activity.class);Activity activity=controller.get();activity.setTheme(android.R.style.Theme_Material_Light_NoActionBar);controller.setup();
         screen=new LibraryScreen(activity,Store.get(activity));screen.show();settle();
@@ -167,7 +168,9 @@ public class LibrarySortRuntimeTest {
             sort.performClick();PopupMenu popup=ShadowPopupMenu.getLatestPopupMenu();assertNotNull(popup);
             shadowOf(popup).getOnMenuItemClickListener().onMenuItemClick(popup.getMenu().getItem(0));popup.dismiss();settle();
             @SuppressWarnings("unchecked") List<LibraryStore.Entry> entries=(List<LibraryStore.Entry>)field(screen,"entries");
-            assertEquals(Arrays.asList("Z folder","A favorite","Z favorite","A ordinary"),titles(entries));
+            assertEquals(repeat==0?Arrays.asList("Z folder","Z favorite","A favorite","A ordinary")
+                                  :Arrays.asList("Z folder","A favorite","Z favorite","A ordinary"),titles(entries));
+            assertEquals(repeat==0?"名称  ↑":"名称  ↓",popup.getMenu().getItem(0).getTitle().toString());
             assertEquals("排序方式",sort.getText().toString());
         }
         create.performClick();shadowOf(Looper.getMainLooper()).idle();assertTrue(org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().isShowing());
@@ -198,7 +201,7 @@ public class LibrarySortRuntimeTest {
         for(LibraryStore.Entry entry:comics){File file=AlbumStorage.local(context,android.net.Uri.parse(entry.uri));assertTrue(file.renameTo(new File(file.getParentFile(),file.getName()+"-moved")));}
         Field instance=LibraryStore.class.getDeclaredField("instance");instance.setAccessible(true);instance.set(null,null);library=LibraryStore.get(context);
         assertFalse(library.fillChapterCounts(library.list("",false)));
-        for(int i=0;i<3;i++)assertEquals(Arrays.asList("A many","Z one"),titles(LibrarySort.sorted(context,library.list("",false),"chapters")));
+        for(int i=0;i<3;i++)assertEquals(Arrays.asList("Z one","A many"),titles(LibrarySort.sorted(context,library.list("",false),"chapters")));
     }
 
     @Test public void chapterAndSizeMenusSortImmediatelyWhileMetadataWorkerIsOccupied()throws Exception {
@@ -214,7 +217,7 @@ public class LibrarySortRuntimeTest {
                 shadowOf(popup).getOnMenuItemClickListener().onMenuItemClick(popup.getMenu().getItem(choice));popup.dismiss();
                 assertFalse((Boolean)field(screen,"loading"));
                 @SuppressWarnings("unchecked") List<LibraryStore.Entry> entries=(List<LibraryStore.Entry>)field(screen,"entries");
-                assertEquals(Arrays.asList("A many","Z one"),titles(entries));
+                assertEquals(Arrays.asList("Z one","A many"),titles(entries));
             }
         }finally{release.countDown();}
     }
@@ -231,7 +234,7 @@ public class LibrarySortRuntimeTest {
         Field instance=LibraryStore.class.getDeclaredField("instance");instance.setAccessible(true);instance.set(null,null);library=LibraryStore.get(context);
         assertFalse(library.fillSizes(library.list("",false)));
         for(LibraryStore.Entry entry:library.list("",false)){assertTrue(entry.favorite);assertEquals(folder,entry.collection);assertEquals(entry.title.equals("Z large")?9:3,entry.sizeBytes);}
-        for(int i=0;i<3;i++)assertEquals(Arrays.asList("Z large","B small"),titles(LibrarySort.sorted(context,library.browse("",false,folder),"size")));
+        for(int i=0;i<3;i++)assertEquals(Arrays.asList("B small","Z large"),titles(LibrarySort.sorted(context,library.browse("",false,folder),"size")));
     }
 
     @Test public void sizeCacheMigratesLegacyRecordsAndRetriesMissingFiles()throws Exception {

@@ -22,7 +22,7 @@ public final class ActionButton extends Button {
         setGravity(Gravity.CENTER);setPadding(padding,0,padding,0);
         setTextColor(Ui.INK);setTextSize(16);setBackgroundTintList(null);
         setStateListAnimator(null);setElevation(0);
-        setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x18777777),Ui.shape(context,0xfffafafb,9,true),null));
+        setBackground(Ui.actionBackground(context));
     }
     @Override protected void onMeasure(int width,int height){
         Ui.compact(this);

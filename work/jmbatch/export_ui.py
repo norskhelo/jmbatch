@@ -1,7 +1,8 @@
 """Explicit export choices, run through the library's cancellable worker."""
 from pathlib import Path
 import tkinter as tk
-from tkinter import ttk, filedialog, messagebox
+from tkinter import ttk, filedialog
+import ui_messages as messagebox
 from batch_export import export_many
 
 

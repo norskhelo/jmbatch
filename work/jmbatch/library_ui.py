@@ -8,7 +8,8 @@ from pathlib import Path
 class LibraryWindow:
     def __init__(self, app, parent=None):
         import tkinter as tk
-        from tkinter import ttk, messagebox
+        from tkinter import ttk
+        import ui_messages as messagebox
         self.app, self.library = app, app.engine.library
         self.messagebox = messagebox
         self.busy = False
@@ -123,14 +124,14 @@ class LibraryWindow:
         if self.busy:
             return
         import tkinter as tk
-        from tkinter import ttk, simpledialog
+        from tkinter import ttk
         def manage(key):
             dialog = tk.Toplevel(self.window)
             dialog.title("管理收藏夹")
             dialog.transient(self.window)
             ttk.Label(dialog, text=self.library.collection_name(key), wraplength=360).pack(padx=16, pady=16)
             def rename():
-                name = simpledialog.askstring("重命名收藏夹", "收藏夹名称", initialvalue=self.library.collection_name(key), parent=dialog)
+                name = self.messagebox.askstring("重命名收藏夹", "收藏夹名称", initialvalue=self.library.collection_name(key), parent=dialog)
                 if name is not None:
                     try:
                         self.library.rename_collection(key, name)

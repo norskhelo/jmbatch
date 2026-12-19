@@ -172,6 +172,17 @@ def launch_helper(ready):
     subprocess.Popen([str(ready["stage"] / "JMBatch.exe"), "--apply-update", str(target), str(os.getpid())],
                      cwd=str(ready["stage"]), env=env, creationflags=subprocess.CREATE_NO_WINDOW)
 
+def _update_error(message):
+    # The helper has no app window. It may also be running during a damaged installation.
+    try:
+        import ui_messages
+        ui_messages.showerror("JM Batch 更新", message)
+    except Exception:
+        # If Tk itself cannot start, never hide an installation failure.
+        import ctypes
+        ctypes.windll.user32.MessageBoxW(None, message, "JM Batch 更新", 0x10)
+
+
 def apply_update(target, pid):
     import ctypes
     from ctypes import wintypes
@@ -182,21 +193,21 @@ def apply_update(target, pid):
     kernel.CloseHandle.argtypes = [wintypes.HANDLE]
     handle = kernel.OpenProcess(0x100000, False, int(pid))
     if not handle and ctypes.get_last_error() != 87:
-        ctypes.windll.user32.MessageBoxW(None, "无法确认旧程序是否退出，更新已取消。", "JM Batch 更新", 0x10)
+        _update_error("无法确认旧程序是否退出，更新已取消。")
         return
     if handle:
         result = kernel.WaitForSingleObject(handle, 120000)
         kernel.CloseHandle(handle)
         if result != 0:
-            ctypes.windll.user32.MessageBoxW(None, "旧程序未退出，更新已取消。", "JM Batch 更新", 0x10)
+            _update_error("旧程序未退出，更新已取消。")
             return
     try:
         replace_install(Path(sys.executable).parent, Path(target))
     except Exception as error:
-        ctypes.windll.user32.MessageBoxW(None, "更新失败，已尝试恢复旧版：\n" + str(error), "JM Batch 更新", 0x10)
+        _update_error("更新失败，已尝试恢复旧版：\n" + str(error))
     env = os.environ.copy()
     env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
     try:
         subprocess.Popen([str(Path(target) / "JMBatch.exe")], cwd=target, env=env)
     except OSError as error:
-        ctypes.windll.user32.MessageBoxW(None, "请手动启动程序：\n" + str(error), "JM Batch 更新", 0x10)
+        _update_error("请手动启动程序：\n" + str(error))

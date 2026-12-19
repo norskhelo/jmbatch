@@ -2,7 +2,8 @@
 import queue
 import threading
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk
+import ui_messages as messagebox
 
 from cache_cleanup import clean_tasks
 

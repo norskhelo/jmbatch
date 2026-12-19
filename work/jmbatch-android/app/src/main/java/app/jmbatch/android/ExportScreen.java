@@ -29,13 +29,13 @@ public final class ExportScreen {
             screen.activity.getContentResolver().takePersistableUriPermission(uri,flags);screen.tree=uri.toString();screen.label=android.provider.DocumentsContract.getTreeDocumentId(uri);screen.destination.setText(screen.label);
         }catch(Exception error){screen.error(error.getMessage());}return true;
     }
-    private void error(String message){new AlertDialog.Builder(activity).setMessage(message).setPositiveButton("关闭",null).show();}
+    private void error(String message){Ui.alert(activity).setMessage(message).setPositiveButton("关闭",null).show();}
     public void show(){
         boolean allPdf=true;for(LibraryStore.Entry entry:entries)if(!entry.format.equals("pdf"))allPdf=false;final boolean pdfOnly=allPdf;
         LinearLayout form=Ui.column(activity);TextView title=Ui.heading(activity,"导出为");title.setGravity(android.view.Gravity.CENTER);title.setPadding(0,Ui.dp(activity,4),0,Ui.dp(activity,6));form.addView(title);Ui.gap(form,6);
         RadioGroup formats=new RadioGroup(activity);formats.setOrientation(RadioGroup.HORIZONTAL);formats.setGravity(android.view.Gravity.CENTER);RadioButton pdf=new RadioButton(activity),zip=new RadioButton(activity),images=new RadioButton(activity);pdf.setId(android.view.View.generateViewId());zip.setId(android.view.View.generateViewId());images.setId(android.view.View.generateViewId());pdf.setText("pdf");zip.setText("zip");formats.addView(pdf,new RadioGroup.LayoutParams(-2,-2));RadioGroup.LayoutParams second=new RadioGroup.LayoutParams(-2,-2);second.leftMargin=Ui.dp(activity,68);formats.addView(zip,second);pdf.setButtonTintList(android.content.res.ColorStateList.valueOf(Ui.MUTED));zip.setButtonTintList(android.content.res.ColorStateList.valueOf(Ui.MUTED));formats.check(pdfOnly?zip.getId():pdf.getId());form.addView(formats);
         RadioButton numeric=new RadioButton(activity){@Override public void toggle(){setChecked(!isChecked());}};
-        CheckBox split=new CheckBox(activity);destination=new TextView(activity);destination.setText(label);
+        CheckBox split=Ui.checkBox(activity);destination=new TextView(activity);destination.setText(label);
         numeric.setText("只保留编号");numeric.setTextColor(Ui.INK);numeric.setTextSize(16);numeric.setButtonTintList(android.content.res.ColorStateList.valueOf(Ui.MUTED));
         LinearLayout.LayoutParams numericLayout=new LinearLayout.LayoutParams(-2,Ui.dp(activity,48));numericLayout.gravity=android.view.Gravity.CENTER_HORIZONTAL;numericLayout.topMargin=Ui.dp(activity,4);form.addView(numeric,numericLayout);
         Ui.gap(form,12);dialog=Ui.modal(activity,form,false,14,14);Button confirm=Ui.button(activity,"确认",()->{});Ui.primary(confirm);form.addView(Ui.pair(activity,confirm,Ui.button(activity,"取消",dialog::dismiss)));
@@ -43,7 +43,7 @@ public final class ExportScreen {
         confirm.setOnClickListener(v->{
             try{store.beginFileOperation(entries);}catch(Exception failure){error(failure.getMessage());return;}
             String format=pdf.isChecked()?"pdf":zip.isChecked()?"zip":"images",outputTree=tree,outputLabel=label;boolean numbered=numeric.isChecked()&&!images.isChecked(),separate=split.isChecked()&&pdf.isChecked();dialog.dismiss();
-            AtomicBoolean cancelled=new AtomicBoolean();ProgressDialog progress=new ProgressDialog(activity);progress.setTitle("导出漫画 · "+entries.size()+" 本");progress.setMessage("正在读取…");progress.setCancelable(false);progress.setButton(DialogInterface.BUTTON_NEGATIVE,"停止导出",(DialogInterface.OnClickListener)null);progress.show();
+            AtomicBoolean cancelled=new AtomicBoolean();ProgressDialog progress=new ProgressDialog(activity);progress.setTitle("导出漫画 · "+entries.size()+" 本");progress.setMessage("正在读取…");progress.setCancelable(false);progress.setButton(DialogInterface.BUTTON_NEGATIVE,"停止导出",(DialogInterface.OnClickListener)null);Ui.styleActions(progress);progress.show();
             progress.getButton(DialogInterface.BUTTON_NEGATIVE).setOnClickListener(stop->{cancelled.set(true);progress.getButton(DialogInterface.BUTTON_NEGATIVE).setEnabled(false);progress.setMessage("正在停止，已完成的导出结果将保留…");});
             new Thread(()->{
                 String result;

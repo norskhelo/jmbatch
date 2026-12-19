@@ -35,7 +35,7 @@ def check_chapter_ui(app, directory):
             if button.winfo_class()=='TButton':
                 assert button.winfo_rootx()+button.winfo_width() <= picker.window.winfo_rootx()+picker.window.winfo_width()
                 assert button.winfo_rooty()+button.winfo_height() <= picker.window.winfo_rooty()+picker.window.winfo_height()
-        picker.list.selection_clear(0,'end')
+        picker.list.set_all(False)
         with patch('chapter_ui.messagebox.showerror') as error:
             picker.confirm();assert error.called and picker.task.status=='selecting'
         picker.postpone();assert engine.tasks[0].status=='paused'
@@ -43,8 +43,8 @@ def check_chapter_ui(app, directory):
         for _ in range(3):
             wait(lambda: getattr(app,'chapter_picker',None) and app.chapter_picker.window.winfo_exists())
             picker=app.chapter_picker
-            picker.list.selection_clear(0,'end');picker.list.selection_set(1)
-            next(w for w in controls(picker.window) if w.winfo_class()=='TButton' and w.cget('text')=='下载所选章节').invoke()
+            picker.list.set_all(False);picker.list.toggle(1)
+            next(w for w in controls(picker.window) if w.winfo_class()=='TButton' and w.cget('text')=='下载所选').invoke()
         wait(lambda: all(t.status=='done' for t in engine.tasks))
         assert all(t.total==2 and t.selected_chapters[0]['number']==2 for t in engine.tasks)
         restored=Engine(engine.home)

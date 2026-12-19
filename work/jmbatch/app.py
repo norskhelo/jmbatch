@@ -9,7 +9,8 @@ import sys
 import time
 import tkinter as tk
 from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, ttk
+import ui_messages as messagebox
 
 from core import VERSION, MAX_TASKS, Settings, parse_ids
 from engine import Engine
@@ -317,7 +318,7 @@ class App:
         selecting = sum(t.status == "selecting" for t in tasks)
         self.summary.set(f"共 {len(tasks)} 本    ·    已完成 {done}    ·    失败 {failed}    ·    待处理 {waiting}")
         active = list(self.engine.active.values())
-        self.speed_text.set("下载总速度  " + format_speed(sum(max(0, t.speed) for t in tasks
+        self.speed_text.set("总速度  " + format_speed(sum(max(0, t.speed) for t in tasks
                                                             if t.status in ("running", "resetting"))))
         selected = self.selected_task()
         state = self.engine.active.get(selected.key) if selected else None
