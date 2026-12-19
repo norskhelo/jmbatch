@@ -34,16 +34,24 @@ class CoverPresentationTests(unittest.TestCase):
                 self.assertEqual(image.tobytes(),original)
 
     def test_collection_cells_fill_without_covering_neighbors_or_gaps(self):
-        sources=[landscape(),Image.new('RGB',(48,192),'blue'),None,landscape()]
-        preview=load_collection_cover([(n,'image') for n in range(4)],lambda n,fmt:sources[n])
-        for xy in ((8,17),(31,47),(20,30),(40,55),(62,85)):
-            # The composite is finally downsampled; allow its small filter halo.
-            for actual,expected in zip(preview.getpixel(xy),(0,128,0)):
-                self.assertAlmostEqual(actual,expected,delta=3)
-        self.assertEqual(preview.getpixel((50,30)),(0,0,255))
-        self.assertEqual(preview.getpixel((20,70)),(245,247,250))
-        for actual,expected in zip(preview.getpixel((36,40)),(217,230,239)):
-            self.assertAlmostEqual(actual,expected,delta=4)
+        colors = [(0,128,0), (0,0,255), (255,0,0), (255,255,0)]
+        sources = [landscape()] + [Image.new('RGB', (48,192), c) for c in colors[1:]]
+        before = [source.tobytes() for source in sources]
+        for count, expected in enumerate(((0,0,0,0),(0,1,0,1),(0,1,0,2),(0,1,2,3)), 1):
+            preview = load_collection_cover([(i,'image') for i in range(count)], lambda n,fmt:sources[n])
+            for y in (0,47,48,95):
+                for x in (0,35,36,71):
+                    slot = (y >= 48)*2 + (x >= 36)
+                    self.assertEqual(preview.getpixel((x,y)),colors[expected[slot]])
+        self.assertEqual([source.tobytes() for source in sources],before)
+
+    def test_collection_uses_available_covers_and_empty_placeholder(self):
+        items = [(i,'image') for i in range(4)]
+        preview = load_collection_cover(items, lambda i,_: landscape() if i == 2 else None)
+        self.assertEqual(preview.getpixel((1,1)), (0,128,0))
+        self.assertEqual(preview.getpixel((70,94)), (0,128,0))
+        empty = load_collection_cover(items, lambda *_: None)
+        self.assertNotEqual(empty.getpixel((36,48)), empty.getpixel((0,0)))
 
     def test_library_list_uses_existing_uncropped_disk_cache(self):
         with tempfile.TemporaryDirectory() as folder:

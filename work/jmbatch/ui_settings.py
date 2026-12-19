@@ -142,8 +142,6 @@ def show(app):
                     app.root.unbind('<MouseWheel>',wheel_binding)
                     app.settings_page=None;app.close_settings=None
                     page.destroy();app.settings_button.focus_set()
-                    from ui_main import paint_live_seam
-                    app.root.after_idle(lambda:paint_live_seam(app))
                 slide(app,False,returned)
         except (ValueError,OSError) as error:
             if close:messagebox.showerror('设置未保存',str(error),parent=app.root)

@@ -85,26 +85,31 @@ public class CollectionRuntimeTest {
         library.moveToCollection(comics,"");assertTrue(library.collectionPreviews().get(folder).isEmpty());assertNotNull(CollectionCover.load(context,Collections.emptyList()));
     }
     @Test @Config(sdk=35) @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    public void collectionCoverFillsOnlyItsSlotFromTheCenter(){
-        for(int[] size:new int[][]{{240,96},{48,192},{72,96}}){
-            Bitmap source=Bitmap.createBitmap(size[0],size[1],Bitmap.Config.ARGB_8888);
-            source.eraseColor(android.graphics.Color.GREEN);
-            if(size[0]>size[1]){
-                android.graphics.Canvas stripes=new android.graphics.Canvas(source);
-                android.graphics.Paint red=new android.graphics.Paint();red.setColor(android.graphics.Color.RED);
-                stripes.drawRect(0,0,72,96,red);stripes.drawRect(168,0,240,96,red);
+    public void collectionCoversFillTheFrameWithoutGaps(){
+        int[] colors={0xff008000,0xff0000ff,0xffff0000,0xffffff00};
+        int[][] slots={{0,0,0,0},{0,1,0,1},{0,1,0,2},{0,1,2,3}};
+        List<Bitmap> covers=new ArrayList<>();
+        Bitmap empty=CollectionCover.compose(covers);
+        assertNotEquals(empty.getPixel(0,0),empty.getPixel(72,96));
+        for(int n=0;n<4;n++){
+            Bitmap cover=Bitmap.createBitmap(n==0?240:48,n==0?96:192,Bitmap.Config.ARGB_8888);
+            cover.eraseColor(colors[n]);
+            if(n==0){
+                android.graphics.Canvas canvas=new android.graphics.Canvas(cover);
+                android.graphics.Paint paint=new android.graphics.Paint();
+                paint.setColor(android.graphics.Color.RED);
+                canvas.drawRect(0,0,72,96,paint);canvas.drawRect(168,0,240,96,paint);
             }
-            Bitmap preview=Bitmap.createBitmap(144,192,Bitmap.Config.ARGB_8888);preview.eraseColor(android.graphics.Color.WHITE);
-            android.graphics.Canvas canvas=new android.graphics.Canvas(preview);
-            android.graphics.Paint paint=new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
-            CollectionCover.drawCover(canvas,source,12,30,paint);
-            for(int y:new int[]{32,65,97})for(int x:new int[]{14,40,65})assertEquals(android.graphics.Color.GREEN,preview.getPixel(x,y));
-            for(int[] point:new int[][]{{11,65},{68,65},{40,29},{40,100},{90,65}})assertEquals(android.graphics.Color.WHITE,preview.getPixel(point[0],point[1]));
-            // The clip must be restored before the next cell or any following drawing.
-            paint.setColor(android.graphics.Color.BLUE);canvas.drawRect(76,30,132,100,paint);
-            assertEquals(android.graphics.Color.BLUE,preview.getPixel(90,65));
-            assertEquals(size[0],source.getWidth());assertEquals(size[1],source.getHeight());
-            preview.recycle();source.recycle();
+            covers.add(cover);
+            Bitmap preview=CollectionCover.compose(covers);
+            for(int y:new int[]{0,95,96,191})for(int x:new int[]{0,71,72,143}){
+                int slot=(y>=96?2:0)+(x>=72?1:0);
+                assertEquals(colors[slots[n][slot]],preview.getPixel(x,y));
+            }
+            assertEquals(android.graphics.Color.RED,covers.get(0).getPixel(0,0));
+            assertEquals(240,covers.get(0).getWidth());
+            assertEquals(96,covers.get(0).getHeight());
+            preview.recycle();
         }
     }
     @Test public void corruptFolderReferenceProtectsOriginalFile()throws Exception {

@@ -164,14 +164,16 @@ class DisplayViewTest(unittest.TestCase):
         comic, folder = [photos[self.view.canvas.itemcget(i, 'image')] for i in painted]
         self.assertEqual(comic.getpixel((comic.width//2,comic.height//2))[:3], (0,128,0))
         self.assertEqual(comic.size, (self.view.cover_width,self.view.cover_height))
-        self.assertEqual(folder.size,(self.view.folder_width,self.view.folder_height))
-        self.assertEqual(comic.width-folder.width,8)
+        self.assertEqual(folder.size,comic.size)
+        self.assertEqual(self.view.canvas.coords(painted[0])[1],self.view.canvas.coords(painted[1])[1])
+        self.assertEqual(self.view.title_views['0'].winfo_y(),self.view.title_views['1'].winfo_y())
+        self.assertEqual(folder.tobytes(), comic.tobytes())
         self.assertEqual(folder.getpixel((folder.width//2,folder.height//2))[:3],(0,128,0))
         self.assertEqual(comic.getpixel((0,0))[:3],(255,255,255))
         for point in [(2,comic.height//2),(comic.width-3,comic.height//2),
                       (comic.width//2,2),(comic.width//2,comic.height-3)]:
             r,g,b = comic.getpixel(point)[:3]
             self.assertGreater(g,max(r,b))
-        self.assertEqual(len(self.view.tile_images),2)
+        self.assertEqual(len(self.view.tile_images),1)
         self.assertEqual(self.view.title_views['1'].winfo_width(),folder.width)
         self.assertEqual(self.view.title_views['0'].winfo_width(),comic.width)

@@ -200,24 +200,22 @@ public final class LibraryScreen {
     private final class CoverRow extends LinearLayout implements Checkable {
         final ImageView image;final TextView placeholder,star,number;final CheckedTextView text;final boolean tile=tiles;
         final TaskSelectionBox choice;boolean choosing;String boundUri;
-        final boolean bookTile;
-        CoverRow(boolean bookTile){
+        CoverRow(){
             super(activity);
-            this.bookTile=bookTile;
             setOrientation(tile?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
-            setGravity(bookTile?Gravity.TOP:Gravity.CENTER_VERTICAL);
-            if(!bookTile)setPadding(dp(tile?2:4),dp(tile?4:8),dp(tile?2:4),dp(tile?6:8));
+            setGravity(tile?Gravity.TOP:Gravity.CENTER_VERTICAL);
+            if(!tile)setPadding(dp(4),dp(8),dp(4),dp(8));
             FrameLayout frame=new FrameLayout(activity){
                 private final android.graphics.Path clip=new android.graphics.Path();
                 @Override protected void onSizeChanged(int w,int h,int oldW,int oldH){
                     super.onSizeChanged(w,h,oldW,oldH);
-                    if(bookTile){
+                    if(tile){
                         clip.rewind();
                         clip.addRoundRect(0,0,w,h,dp(9),dp(9),android.graphics.Path.Direction.CW);
                     }
                 }
                 @Override protected void dispatchDraw(android.graphics.Canvas canvas){
-                    if(!bookTile){super.dispatchDraw(canvas);return;}
+                    if(!tile){super.dispatchDraw(canvas);return;}
                     int save=canvas.save();
                     canvas.clipPath(clip);
                     super.dispatchDraw(canvas);
@@ -230,7 +228,7 @@ public final class LibraryScreen {
                     super.onMeasure(widthSpec,heightSpec);
                 }
             };
-            if(bookTile){
+            if(tile){
                 frame.setBackground(Ui.shape(activity,Ui.BG,9,false));
                 android.graphics.drawable.GradientDrawable edge=Ui.shape(activity,Color.TRANSPARENT,9,false);
                 edge.setStroke(dp(1),0x241d1f26);
@@ -249,10 +247,10 @@ public final class LibraryScreen {
         }
         @Override protected void onMeasure(int widthSpec,int heightSpec){
             super.onMeasure(widthSpec,heightSpec);
-            if(!bookTile)return;
-            // Equal row heights for books and inset folder previews, including rounding at high density.
-            int folderImage=Math.max(1,Math.round((getMeasuredWidth()-2*dp(2))*4f/3f));
-            int spare=dp(4)+folderImage+dp(6)-getChildAt(0).getMeasuredHeight();
+            if(!tile)return;
+            // Retain the grid's existing row pitch at every screen density.
+            int rowPitch=dp(4)+Math.max(1,Math.round((getMeasuredWidth()-2*dp(2))*4f/3f))+dp(6);
+            int spare=rowPitch-getChildAt(0).getMeasuredHeight();
             setMeasuredDimension(getMeasuredWidth(),resolveSize(getMeasuredHeight()+Math.max(0,spare),heightSpec));
         }
         private void bindChoice(boolean show,boolean checked,boolean sameEntry){
@@ -267,9 +265,8 @@ public final class LibraryScreen {
         public int getCount(){return entries.size();}public Object getItem(int position){return entries.get(position);}public long getItemId(int position){return position;}
         public View getView(int position,View recycled,ViewGroup parent){
             LibraryStore.Entry entry=entries.get(position);
-            boolean bookTile=tiles&&!entry.isCollection();
             CoverRow row=recycled instanceof CoverRow?(CoverRow)recycled:null;
-            if(row==null||row.tile!=tiles||row.bookTile!=bookTile)row=new CoverRow(bookTile);
+            if(row==null||row.tile!=tiles)row=new CoverRow();
             if(!entry.title.contentEquals(row.text.getText()))row.text.setText(entry.title);row.number.setText(entry.isCollection()?"":entry.id);
             // GridView fills rows from opposite edges when scrolling back. Keep the
             // ID line's height for folders too so mixed rows cannot shift at the top.

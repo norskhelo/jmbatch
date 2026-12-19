@@ -42,11 +42,27 @@ public class LibraryMoveScrollRuntimeTest {
         View box=(View)field(row,"choice");assertEquals(View.VISIBLE,box.getVisibility());assertTrue(((Checkable)box).isChecked());assertTrue(grid().isItemChecked(i));
     }
     @Test public void folderAndComicCardsHaveSameHeightWhenRecycled()throws Exception{
-        View recycled=null;int height=-1;
-        for(int i:new int[]{0,1,0,4,0}){
-            recycled=grid().getAdapter().getView(i,recycled,grid());
-            recycled.measure(View.MeasureSpec.makeMeasureSpec(96,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
-            if(height<0)height=recycled.getMeasuredHeight();else assertEquals("mixed grid row height",height,recycled.getMeasuredHeight());
+        assertTrue(((LibraryStore.Entry)grid().getItemAtPosition(0)).isCollection());
+        View row=null;
+        for(int width:new int[]{48,71,96,180}){
+            int titleY=-1,height=-1;
+            for(int index:new int[]{0,1,0,4,0}){
+                View next=grid().getAdapter().getView(index,row,grid());
+                if(row!=null)assertSame(row,next);
+                row=next;
+                row.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),0);
+                row.layout(0,0,width,row.getMeasuredHeight());
+                View frame=((android.view.ViewGroup)row).getChildAt(0);
+                View title=(View)field(row,"text");
+                assertEquals(0,frame.getLeft());assertEquals(0,frame.getTop());
+                assertEquals(width,frame.getWidth());assertEquals(Math.round(width*4f/3f),frame.getHeight());
+                assertNotNull(frame.getForeground());assertNull(row.getBackground());
+                assertTrue(title.getTop()>=frame.getBottom());
+                if(titleY>=0){assertEquals(titleY,title.getTop());assertEquals(height,row.getHeight());}
+                titleY=title.getTop();height=row.getHeight();
+                assertEquals(index==0?View.INVISIBLE:View.VISIBLE,
+                    ((View)field(row,"number")).getVisibility());
+            }
         }
     }
     @Test public void moveKeepsChecksAcrossFoldersAndCancelRestoresBatch()throws Exception{

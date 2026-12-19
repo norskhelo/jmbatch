@@ -209,10 +209,9 @@ class DisplayView(ttk.Treeview):
         if self.kind == 'library':
             self.cover_width = max(1, int(self.cell_width-6))
             self.cover_height = max(1, round(self.cover_width*4/3))
-            self.folder_width = max(1, self.cover_width-8)
-            self.folder_height = max(1, round(self.folder_width*4/3))
-            # Keep folders and books on a common grid without changing the folder inset.
-            self.cell_height = self.folder_height + self.tile_font.metrics('linespace') + self.number_font.metrics('linespace') + 26
+            # Preserve the existing four-column row pitch, including fractional-pixel rounding.
+            row_height = max(1, round((self.cover_width-8)*4/3)) + 26
+            self.cell_height = row_height + self.tile_font.metrics('linespace') + self.number_font.metrics('linespace')
         self._extent()
         self.move_to_index(position)
         self._schedule()
@@ -408,31 +407,25 @@ class DisplayView(ttk.Treeview):
             data = super().item(key)
             values = [str(v) for v in data['values']]
             library = self.kind == 'library'
-            folder = library and values[3] == '收藏夹'
-            highlighted = chosen and not library
-            if not library or folder:
-                __import__('ui_common').rounded(self.canvas,x,y,width,self.cell_height-2*margin,8,fill='#eeeef1' if highlighted else 'white',
-                    outline='#73757c' if highlighted else '#dadce1', width=2 if highlighted else 1)
+            if not library:
+                __import__('ui_common').rounded(self.canvas,x,y,width,self.cell_height-2*margin,8,fill='#eeeef1' if chosen else 'white',
+                    outline='#73757c' if chosen else '#dadce1', width=2 if chosen else 1)
             picture = data['image']
             if library:
-                inset = 4 if folder else 0
-                w, h = (self.folder_width, self.folder_height) if folder else (self.cover_width, self.cover_height)
-                left, top = round(x)+inset, y+inset
+                w, h = self.cover_width, self.cover_height
+                left, top = round(x), y
                 if picture:
-                    cache_key = (picture[0], w, h, folder)
+                    cache_key = (picture[0], w, h)
                     photo = painted_images.get(cache_key) or self.tile_images.get(cache_key)
                     if photo is None:
                         # Keep the source thumbnail and the collection preview untouched.
                         source = tk.PhotoImage(master=self)
                         self.tk.call(str(source), 'copy', picture[0])
                         image = fit_cover(ImageTk.getimage(source), (w, h))
-                        if not folder:
-                            image = Image.alpha_composite(image.convert('RGBA'), _cover_edge(w, h))
+                        image = Image.alpha_composite(image.convert('RGBA'), _cover_edge(w, h))
                         photo = ImageTk.PhotoImage(image, master=self)
                     painted_images[cache_key] = photo
                     self.canvas.create_image(left, top, image=photo, anchor='nw')
-                elif folder:
-                    self.canvas.create_rectangle(left, top, left+w, top+h, fill='#e8edf1', outline='')
                 else:
                     __import__('ui_common').rounded(self.canvas, left, top, w, h, 9, fill='#e8edf1', outline='#dadce1')
             elif picture:
@@ -447,7 +440,7 @@ class DisplayView(ttk.Treeview):
                 text = self._lines(title or number,width-20,2)+'\n'+self._lines(f'{number} · {fmt}',width-20,1)
                 text += '\n'+status+'\n'+self._lines(progress,width-20,1)+'\n'+self._lines(size,width-20,1)
             if library:
-                text_top = h + inset + 5
+                text_top = h + 5
                 if key not in self.title_views:
                     self.title_views[key] = _MarqueeTitle(self.canvas)
                 viewport = self.title_views[key]

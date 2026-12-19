@@ -150,7 +150,7 @@ def build(app):
     app.page_offset=52
     app.download_panel=Panel(app.pages,padding=16,connected_top=True);body=app.download_panel.body
     app.summary=tk.StringVar();app.speed_text=tk.StringVar()
-    heading=ttk.Frame(body);heading.pack(fill='x',pady=(0,10))
+    heading=app.download_heading=ttk.Frame(body);heading.pack(fill='x',pady=(0,10))
     ttk.Label(heading,text='下载',font=('Microsoft YaHei UI',18,'bold')).pack(side='left')
     app.total_speed_label=ttk.Label(heading,textvariable=app.speed_text,foreground=INK,font=('Microsoft YaHei UI',11,'bold'))
     app.total_speed_label.pack(side='right',padx=(10,0))
@@ -187,11 +187,6 @@ def build(app):
     from library_ui import LibraryWindow
     app.library_window=LibraryWindow(app,app.pages)
     app.page_exchange=None;app.page_animation=None
-    app.seam_canvas=tk.Canvas(app.pages,highlightthickness=0,bg='white',cursor='hand2',takefocus=True)
-    def toggle(event):
-        if app.page_exchange is None:set_front_page(app,not app.library_visible)
-        return 'break'
-    for event in ('<ButtonRelease-1>','<Return>','<space>'):app.seam_canvas.bind(event,toggle)
     bind_page_switch(app,app.download_panel,False)
     bind_page_switch(app,app.library_window.window,True)
     app.root.after_idle(lambda:layout_live_pages(app))
@@ -282,7 +277,6 @@ def refresh_preview(app):
     # Refresh data without replacing either persistent page or its viewport.
     view=getattr(app,'library_window',None)
     if view is not None:view.refresh()
-    if getattr(app,'page_exchange',None) is None:app.root.after_idle(lambda:paint_live_seam(app))
 
 
 def native_page_alpha(widget,alpha):
@@ -304,7 +298,9 @@ def native_page_alpha(widget,alpha):
 
 
 def page_tab_height(app,height):
-    return min(max(50,control_height(app.pages,('Microsoft YaHei UI',16))),height//2)
+    # Both headings use the same font. Leave the taller top inset visible without exposing the toolbar.
+    inset=max(app.download_panel.padding,app.library_window.surface.padding)
+    return min(max(50,inset+app.download_heading.winfo_reqheight()+4),height//2)
 
 
 def layout_live_pages(app):
@@ -342,38 +338,10 @@ def settle_live_pages(app):
     rear=app.download_panel if app.library_visible else app.library_window.window
     for page,y in ((rear,0),(front,app.page_offset)):
         native_page_alpha(page,1);page.place_configure(y=y)
-    front.lift();app.root.after_idle(lambda:paint_live_seam(app))
-
-
-def paint_live_seam(app):
-    """Expose one page switch, keeping the covered toolbar out of the hit area."""
-    if not hasattr(app,'seam_canvas') or app.page_exchange is not None:return
-    if getattr(app,'settings_page',None) is not None:return
-    tab=app.seam_canvas
-    width=app.pages.winfo_width()
-    if width<30:return
-    middle=app.page_offset//2
-    tab.delete('all')
-    # Continue the card outline around the white switch without a bottom rule.
-    tab.create_line(0,app.page_offset,0,18,fill=LINE)
-    tab.create_arc(0,0,36,36,start=90,extent=90,style='arc',outline=LINE)
-    tab.create_line(18,0,width-18,0,fill=LINE)
-    tab.create_arc(width-37,0,width-1,36,start=0,extent=90,style='arc',outline=LINE)
-    tab.create_line(width-1,18,width-1,app.page_offset,fill=LINE)
-    color='#57647a'
-    def line(*points):
-        tab.create_line(*points,fill=color,width=2,joinstyle='round',capstyle='round')
-    if app.library_visible:
-        line(27,middle-8,27,middle+2)
-        line(22,middle-2,27,middle+3,32,middle-2)
-        line(19,middle+3,19,middle+7,35,middle+7,35,middle+3)
-    else:
-        for x in (19,24,29):line(x,middle-7,x,middle+7)
-        line(32,middle-6,36,middle+6)
-    tab.create_text(47,middle,text='下载' if app.library_visible else '漫画库',anchor='w',font=('Microsoft YaHei UI',12,'bold'),fill=color)
-    line(width-34,middle-3,width-28,middle+3,width-22,middle-3)
-    tab.place(x=0,y=0,relwidth=1,height=app.page_offset)
-    tk.Misc.lift(tab)
+    # The actual header (including live download speed) stays in place after the animation.
+    rear.configure(cursor='hand2',takefocus=True)
+    front.configure(cursor='',takefocus=False)
+    front.lift()
 
 
 def show_library(app,animate=True):set_front_page(app,True,animate)
@@ -394,7 +362,6 @@ def set_front_page(app,library,animate=True):
     from types import SimpleNamespace
     outgoing=app.library_window.window if source else app.download_panel
     incoming=app.download_panel if source else app.library_window.window
-    app.seam_canvas.place_forget()
     app.root.focus_set()
     state=app.page_exchange=SimpleNamespace(source_library=source,outgoing=outgoing,incoming=incoming,progress=0.,direction=1,last_frame=time.monotonic(),incoming_on_top=False)
     def ease(t):return t*t*(3-2*t)
@@ -437,12 +404,16 @@ def bind_page_switch(app,panel,to_library):
         nonlocal pressed
         moving=getattr(app,'page_exchange',None) is not None
         if moving:pressed=None;return 'break'
-        if not moving and app.library_visible==to_library:return
-        if event.type==tk.EventType.ButtonPress:pressed=(event.x_root,event.y_root)
+        if app.library_visible==to_library:return
+        if event.type==tk.EventType.KeyPress:
+            if event.keysym in ('Tab','ISO_Left_Tab','Escape'):return
+            if event.widget is panel and event.keysym in ('Return','KP_Enter','space'):
+                set_front_page(app,to_library)
+        elif event.type==tk.EventType.ButtonPress and event.num==1:pressed=(event.x_root,event.y_root)
         elif event.type==tk.EventType.Motion:
             if pressed and abs(event.x_root-pressed[0])+abs(event.y_root-pressed[1])>12:pressed=None
         elif event.type==tk.EventType.ButtonRelease:
-            clicked=pressed is not None;pressed=None
+            clicked=pressed is not None and event.num==1;pressed=None
             if clicked:set_front_page(app,to_library)
         return 'break'
     for event in ('<ButtonPress>','<Double-ButtonPress-1>','<ButtonRelease>','<Motion>','<MouseWheel>','<KeyPress>','<KeyRelease>'):app.root.bind_class(tag,event,handle)

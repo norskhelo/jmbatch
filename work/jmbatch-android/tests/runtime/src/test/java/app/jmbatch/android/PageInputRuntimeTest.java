@@ -85,6 +85,42 @@ public class PageInputRuntimeTest {
         }
     }
     Button findButton(View view){if(view instanceof Button)return (Button)view;if(view instanceof ViewGroup)for(int i=0;i<((ViewGroup)view).getChildCount();i++){Button b=findButton(((ViewGroup)view).getChildAt(i));if(b!=null)return b;}return null;}
+    private TextView title(View view,String name){
+        if(view instanceof TextView&&name.contentEquals(((TextView)view).getText()))return (TextView)view;
+        if(view instanceof ViewGroup){
+            ViewGroup group=(ViewGroup)view;
+            for(int i=0;i<group.getChildCount();i++){
+                TextView text=title(group.getChildAt(i),name);
+                if(text!=null)return text;
+            }
+        }
+        return null;
+    }
+    @Test public void rearHeaderUsesTheLivePageAndSpeed()throws Exception {
+        View hit=(View)get("pageSwitch");
+        assertNull(hit.getBackground());
+        assertFalse(hit instanceof TextView);
+        for(boolean library:new boolean[]{false,true}){
+            front(library,false);
+            View rear=(View)get(library?"downloadPanel":"libraryHost");
+            String name=library?"下载":"漫画库";
+            TextView heading=title(rear,name);
+            assertNotNull(heading);
+            assertTrue(heading.isShown());
+            assertEquals("切换到"+name,hit.getContentDescription());
+            assertEquals(rear.getWidth(),hit.getWidth());
+            float bottom=point(hit,0,hit.getHeight())[1];
+            assertTrue(point(heading,0,heading.getHeight()-heading.getPaddingBottom())[1]<=bottom);
+            if(library){
+                TextView speed=(TextView)get("totalSpeed");
+                assertTrue(speed.isShown());
+                assertTrue(point(speed,0,speed.getHeight())[1]<=bottom);
+                assertTrue(point(speed,0,0)[0]>=point(heading,heading.getWidth(),0)[0]);
+            }
+            gesture(point(hit,hit.getWidth()-18,hit.getHeight()/2f),false,false);
+            settle();assertEquals(!library,get("libraryVisible"));
+        }
+    }
     @Test public void activeButtonsAndHeaderSwitchStillWork()throws Exception {
         for(int i=0;i<2;i++){
             View switcher=(View)get("pageSwitch");gesture(point(switcher,switcher.getWidth()/2f,12),false,false);settle();assertTrue((Boolean)get("libraryVisible"));

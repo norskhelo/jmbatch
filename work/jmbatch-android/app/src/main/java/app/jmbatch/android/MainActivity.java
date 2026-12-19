@@ -40,7 +40,8 @@ public final class MainActivity extends Activity {
     private FrameLayout pages,downloadPage,libraryHost;
     private LinearLayout taskSheet;
     private FrameLayout downloadPanel;
-    private TextView pageSwitch;
+    private View pageSwitch;
+    private LinearLayout downloadHeading;
     private int pageOffset;
 
     private PageExchange pageExchange;
@@ -80,10 +81,10 @@ public final class MainActivity extends Activity {
         pages=new FrameLayout(this);LinearLayout.LayoutParams pageParams=new LinearLayout.LayoutParams(-1,0,1);pageParams.topMargin=dp(12);shell.addView(pages,pageParams);
         pageOffset=dp(48);
         pages.setBackground(Ui.shape(this,BG,18,false));pages.setClipToOutline(true);
-        FrameLayout panel=downloadPanel=new PageSurface();downloadPage=panel;panel.setBackground(pageBackground(false));pages.addView(panel,new FrameLayout.LayoutParams(-1,-1));
+        FrameLayout panel=downloadPanel=new PageSurface();downloadPage=panel;panel.setBackground(pageBackground());pages.addView(panel,new FrameLayout.LayoutParams(-1,-1));
         layout=column();layout.setPadding(dp(14),dp(12),dp(14),dp(10));
         panel.addView(layout,new FrameLayout.LayoutParams(-1,-1));
-        LinearLayout heading=horizontal();
+        LinearLayout heading=downloadHeading=horizontal();
         TextView title=Ui.heading(this,"下载");
         title.setPadding(0,0,0,0);
         heading.addView(title);
@@ -118,16 +119,12 @@ public final class MainActivity extends Activity {
         // Clearance scrolls with the final task, while the anchored button stays put.
         queue.setPadding(0,0,0,side+dp(12));
         taskSheet=column();taskSheet.setPadding(dp(18),dp(20),dp(18),dp(24));taskSheet.setBackground(Ui.shape(this,Color.WHITE,18,true));taskSheet.setElevation(dp(10));selectedCount=text("",16,INK);selectedCount.setGravity(Gravity.CENTER);selectedCount.setTypeface(null,Typeface.BOLD);taskSheet.addView(selectedCount);Ui.gap(taskSheet,20);taskSheet.addView(Ui.pair(this,buttonAccent("删除任务",v->removeSelected()),button("返回",v->exitSelection())));FrameLayout.LayoutParams sheetParams=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);panel.addView(taskSheet,sheetParams);taskSheet.setVisibility(View.GONE);
-        libraryHost=new PageSurface();libraryHost.setBackground(pageBackground(false));pages.addView(libraryHost,new FrameLayout.LayoutParams(-1,-1));
+        libraryHost=new PageSurface();libraryHost.setBackground(pageBackground());pages.addView(libraryHost,new FrameLayout.LayoutParams(-1,-1));
         taskSheet.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
             if(selecting)queue.setPadding(0,0,0,b-t+dp(4));
         });
-        pageSwitch=text("",15,0xff57647a);
-        pageSwitch.setBackground(pageBackground(true));
-        pageSwitch.setPadding(dp(14),0,dp(14),0);
-        pageSwitch.setCompoundDrawablePadding(dp(8));
-        pageSwitch.setGravity(Gravity.CENTER_VERTICAL);
-        pageSwitch.setTypeface(null,Typeface.BOLD);
+        // A transparent hit target leaves the rear page's real title and speed visible.
+        pageSwitch=new View(this);
         pageSwitch.setFocusable(true);
         pageSwitch.setOnClickListener(v->{if(pageExchange==null)setFrontPage(!libraryVisible,true);});
         pages.addView(pageSwitch,new FrameLayout.LayoutParams(-1,pageOffset));
@@ -140,10 +137,8 @@ public final class MainActivity extends Activity {
         pages.post(()->{layoutPages();settlePages();});
     }
 
-    private android.graphics.drawable.Drawable pageBackground(boolean rear){
+    private android.graphics.drawable.Drawable pageBackground(){
         android.graphics.drawable.Drawable surface=Ui.shape(this,Color.WHITE,18,true);
-        // The rear page continues behind the front page without an exposed bottom corner.
-        if(rear)return new android.graphics.drawable.InsetDrawable(surface,0,0,0,-dp(36));
         // Reveal the continuous rear surface only through the top corners.
         android.graphics.drawable.Drawable backing=new android.graphics.drawable.ColorDrawable(BG){
             @Override public void draw(android.graphics.Canvas canvas){
@@ -157,7 +152,7 @@ public final class MainActivity extends Activity {
     private void showLibrary(){setFrontPage(true,true);}
     private void layoutPages(){
         int height=pages.getHeight();if(height<2)return;
-        pageOffset=Math.min(Math.max(dp(48),pageSwitch.getLineHeight()+dp(18)),height/2);
+        pageOffset=Math.min(Math.max(dp(48),layout.getPaddingTop()+downloadHeading.getMeasuredHeight()+dp(6)),height/2);
         for(FrameLayout card:new FrameLayout[]{downloadPanel,libraryHost}){
             FrameLayout.LayoutParams p=(FrameLayout.LayoutParams)card.getLayoutParams();p.height=height+dp(28);p.topMargin=0;card.setLayoutParams(p);
         }
@@ -179,9 +174,7 @@ public final class MainActivity extends Activity {
         libraryHost.setImportantForAccessibility(libraryVisible?View.IMPORTANT_FOR_ACCESSIBILITY_AUTO:View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         FrameLayout.LayoutParams hit=(FrameLayout.LayoutParams)pageSwitch.getLayoutParams();hit.height=pageOffset;pageSwitch.setLayoutParams(hit);
         String destination=libraryVisible?"下载":"漫画库";
-        pageSwitch.setText(destination);
         pageSwitch.setContentDescription("切换到"+destination);
-        pageSwitch.setCompoundDrawablesRelative(Ui.icon(this,libraryVisible?"download":"library"),null,Ui.icon(this,"expand"),null);
         pageSwitch.setVisibility(View.VISIBLE);pageSwitch.bringToFront();
     }
     private void setFrontPage(boolean library,boolean animate){
