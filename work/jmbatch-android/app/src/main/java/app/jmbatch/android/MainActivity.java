@@ -6,6 +6,7 @@ import android.content.*;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -28,6 +29,7 @@ public final class MainActivity extends Activity {
     private InputFocusLayout inputFocus;
     private LinearLayout shell;
     private View settingsPage;
+    private StorageDetailsView storagePage;
     private SettingsScreen settingsScreen;
     private android.animation.ValueAnimator settingsAnimation;
     private LibraryScreen libraryScreen;
@@ -299,20 +301,19 @@ public final class MainActivity extends Activity {
             String state=preparing?task.phase:Store.status(task.status);
             boolean downloading=task.status.equals("running")||task.status.equals("resetting");
             Ui.setText(row.state,state);
-            Ui.setText(row.count,!preparing&&(knownTotal||done>0)?DownloadDisplay.pageCount(done,total):"");
             double percent=DownloadDisplay.percent(done,total,task.status);
-            Ui.setText(row.percent,finished?"100%":knownTotal&&!preparing?Math.min(99,Math.round(percent))+"%":"");
-            row.state.setTextColor(task.status.equals("failed")?0xffb42336:downloading?Ui.BLUE:0xff545e70);
-            row.setProgressColor(downloading?Ui.BLUE:0xff969ead);
+            row.pages.bind(!preparing&&(knownTotal||done>0)?DownloadDisplay.pageCount(done,total):"",
+                finished?"100%":knownTotal&&!preparing?Math.min(99,Math.round(percent))+"%":"",false);
+            row.state.setTextColor(task.status.equals("failed")?0xffb42336:downloading?Ui.EMPHASIS:Ui.SECONDARY_TEXT);
+            row.setProgressColor(downloading?Ui.EMPHASIS:Ui.INACTIVE_PROGRESS);
             row.progress.setIndeterminate(task.status.equals("running")&&(!knownTotal||preparing));
             row.progress.setProgress((int)(percent*10));
             String failure=DownloadDisplay.failureText(task.status,task.error,task.phase);
             String amount=DownloadDisplay.size(finished&&task.resultBytes>0?task.resultBytes:task.imageBytes);
             if(!finished)amount+=" / "+(done>0&&knownTotal?DownloadDisplay.size(task.imageBytes*(double)total/done):"—");
-            Ui.setText(row.phase,failure.isEmpty()?amount:failure.replaceFirst("^失败原因：",""));
+            row.details.bind(failure.isEmpty()?amount:failure.replaceFirst("^失败原因：",""),
+                downloading?DownloadDisplay.speed(task.speed):"",!failure.isEmpty());
             row.phase.setTextColor(failure.isEmpty()?MUTED:0xffb42336);
-            row.speed.setVisibility(downloading?View.VISIBLE:View.GONE);
-            if(downloading)Ui.setText(row.speed,DownloadDisplay.speed(task.speed));
             row.phase.setOnClickListener(failure.isEmpty()?null:v->{if(selecting)selectTask(task);else details(task);});
             row.phase.setClickable(!failure.isEmpty());
             row.phase.setContentDescription(failure.isEmpty()?null:failure+"，点击查看完整原因");
@@ -364,10 +365,62 @@ public final class MainActivity extends Activity {
         if(task.status.equals("selecting")){task.status="paused";task.phase="已暂停，点击“开始下载”继续选择章节";save();}
     }
 
+    /** Keep the two values aligned and at the same size without shrinking the status or errors. */
+    private static final class NumberRow extends LinearLayout {
+        private final TextView left,right;
+        private final Paint measure;
+        private final float normalSize;
+
+        NumberRow(TextView left,TextView right){
+            super(left.getContext());
+            this.left=left;this.right=right;
+            normalSize=left.getTextSize();
+            measure=new Paint(left.getPaint());
+            setGravity(Gravity.CENTER_VERTICAL);
+            // Keep the original line height as changing speeds and totals change the font size.
+            Paint.FontMetricsInt metrics=measure.getFontMetricsInt();
+            left.setMinHeight(metrics.bottom-metrics.top);
+            left.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+            left.setMaxLines(1);left.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            right.setSingleLine(true);right.setVisibility(GONE);
+            addView(left,new LinearLayout.LayoutParams(0,-2,1));
+            addView(right);
+        }
+        void bind(String first,String last,boolean failure){
+            int lines=failure?2:1;
+            if(lines==left.getMaxLines()&&first.contentEquals(left.getText())&&last.contentEquals(right.getText()))return;
+            if(lines!=left.getMaxLines())left.setMaxLines(lines);
+            Ui.setText(left,first);Ui.setText(right,last);
+            right.setVisibility(last.isEmpty()?GONE:VISIBLE);
+            // A fixed-width TextView can replace text without requesting a new measurement.
+            requestLayout();
+        }
+        @Override protected void onMeasure(int widthSpec,int heightSpec){
+            float size=normalSize;
+            if(left.getMaxLines()==1&&MeasureSpec.getMode(widthSpec)==MeasureSpec.EXACTLY){
+                int room=MeasureSpec.getSize(widthSpec)-getPaddingLeft()-getPaddingRight()
+                    -left.getPaddingLeft()-left.getPaddingRight();
+                if(right.getVisibility()==VISIBLE)room-=right.getPaddingLeft()+right.getPaddingRight();
+                // Remeasure at the smaller size to account for pixel rounding in the font.
+                while(room>0&&size>1){
+                    measure.setTextSize(size);
+                    double needed=Math.ceil(measure.measureText(left.getText(),0,left.length()))
+                        +Math.ceil(measure.measureText(right.getText(),0,right.length()));
+                    if(needed<=room)break;
+                    size=Math.max(1,Math.min(size-1,(float)(size*room/needed)));
+                }
+            }
+            left.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,size);
+            right.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,size);
+            super.onMeasure(widthSpec,heightSpec);
+        }
+    }
+
     private final class Row{
         LinearLayout card,heading,description;
         FrameLayout frame;
         TextView title,state,count,percent,phase,speed;
+        NumberRow pages,details;
         TaskSelectionBox chosen;
         ProgressBar progress;
         DownloadCovers.Target cover;
@@ -375,9 +428,7 @@ public final class MainActivity extends Activity {
         void setProgressColor(int color){
             if(progressColor==color)return;
             progressColor=color;
-            android.content.res.ColorStateList tint=android.content.res.ColorStateList.valueOf(color);
-            progress.setProgressTintList(tint);
-            progress.setIndeterminateTintList(tint);
+            Ui.tintProgress(progress,color);
         }
         Row(Store.Task task){
             card=column();card.setPadding(0,dp(10),0,0);LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);card.setLayoutParams(params);
@@ -391,27 +442,25 @@ public final class MainActivity extends Activity {
             title.setEllipsize(android.text.TextUtils.TruncateAt.END);description.addView(title,new LinearLayout.LayoutParams(-1,-2));
             chosen=new TaskSelectionBox(MainActivity.this);chosen.setContentDescription("选择任务 "+task.id);chosen.setOnClickListener(v->selectTask(task));LinearLayout.LayoutParams selectionParams=new LinearLayout.LayoutParams(dp(48),dp(48));selectionParams.leftMargin=dp(2);heading.addView(chosen,selectionParams);
             LinearLayout stateRow=horizontal();
+            stateRow.setBaselineAligned(false);
             stateRow.setPadding(0,dp(3),0,dp(4));
             state=text("",12,MUTED);
-            state.setMaxLines(2);state.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            state.setMaxWidth(Math.round(state.getTextSize()*6));
+            // During preparation the page count and percentage are empty, so the status can use the full row.
+            state.setSingleLine(true);state.setEllipsize(android.text.TextUtils.TruncateAt.END);
             stateRow.addView(state);
             count=text("",12,MUTED);count.setPadding(dp(7),0,0,0);
-            count.setMaxLines(2);count.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            stateRow.addView(count,new LinearLayout.LayoutParams(0,-2,1));
-            percent=text("",12,INK);stateRow.addView(percent);
+            percent=text("",12,INK);percent.setPadding(dp(4),0,0,0);
+            pages=new NumberRow(count,percent);
+            stateRow.addView(pages,new LinearLayout.LayoutParams(0,-2,1));
             description.addView(stateRow);
             progress=new ProgressBar(MainActivity.this,null,android.R.attr.progressBarStyleHorizontal);
             progress.setMax(1000);
-            progress.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0xffe4e8ee));
             description.addView(progress,new LinearLayout.LayoutParams(-1,dp(5)));
-            LinearLayout detail=horizontal();
-            detail.setPadding(0,dp(4),0,0);
-            phase=text("",12,MUTED);phase.setMaxLines(2);phase.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            detail.addView(phase,new LinearLayout.LayoutParams(0,-2,1));
+            phase=text("",12,MUTED);
             speed=text("",12,MUTED);speed.setPadding(dp(6),0,0,0);
-            detail.addView(speed);
-            description.addView(detail);
+            details=new NumberRow(phase,speed);
+            details.setPadding(0,dp(4),0,0);
+            description.addView(details);
             View separator=new View(MainActivity.this);separator.setBackgroundColor(Ui.LINE);
             LinearLayout.LayoutParams line=new LinearLayout.LayoutParams(-1,dp(1));line.topMargin=dp(10);
             card.addView(separator,line);
@@ -480,25 +529,50 @@ public final class MainActivity extends Activity {
     private void settings(){
         if(settingsPage!=null||pageExchange!=null||settingsAnimation!=null)return;
         inputFocus.finishEditing();settingsScreen=new SettingsScreen(this,store,updates,this::chooseDirectory,()->output,()->save());
-        settingsPage=settingsScreen.build(this::closeSettings);settingsPage.setTranslationX(inputFocus.getWidth());inputFocus.addView(settingsPage,new FrameLayout.LayoutParams(-1,-1));slideSettings(true);
+        settingsPage=settingsScreen.build(this::closeSettings,this::openStorage);
+        slideSettings(shell,settingsPage,true);
+    }
+    private void openStorage(){
+        if(settingsPage==null||storagePage!=null||settingsAnimation!=null)return;
+        inputFocus.finishEditing();
+        storagePage=new StorageDetailsView(this,store,libraryScreen,this::closeSettings,settingsScreen::refreshStorage);
+        settingsScreen.showStorage(storagePage);
+        slideSettings(settingsPage,storagePage,true);
     }
     private void closeSettings(){
         if(settingsPage==null||settingsAnimation!=null)return;
-        inputFocus.finishEditing();settingsScreen.save();slideSettings(false);
+        if(storagePage!=null){
+            if(storagePage.handleBack())return;
+            settingsScreen.showStorage(null);
+            slideSettings(settingsPage,storagePage,false);
+            return;
+        }
+        inputFocus.finishEditing();settingsScreen.save();slideSettings(shell,settingsPage,false);
     }
-    private void slideSettings(boolean entering){
-        final View page=settingsPage;
-        shell.setTranslationX(entering?0:-inputFocus.getWidth());shell.setVisibility(View.VISIBLE);
+    private void slideSettings(View previous,View page,boolean entering){
+        if(entering){
+            page.setTranslationX(inputFocus.getWidth());
+            inputFocus.addView(page,new FrameLayout.LayoutParams(-1,-1));
+        }
+        previous.setTranslationX(entering?0:-inputFocus.getWidth());previous.setVisibility(View.VISIBLE);
         inputFocus.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);inputFocus.requestFocus();
-        shell.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);page.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        previous.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);page.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         android.animation.ValueAnimator animation=android.animation.ValueAnimator.ofFloat(0,1);settingsAnimation=animation;
         animation.setDuration(300);animation.setInterpolator(t->t*t*(3-2*t));
-        animation.addUpdateListener(value->{float eased=(Float)value.getAnimatedValue(),progress=entering?eased:1-eased;int width=inputFocus.getWidth();shell.setTranslationX(-progress*width);page.setTranslationX((1-progress)*width);});
+        animation.addUpdateListener(value->{float eased=(Float)value.getAnimatedValue(),progress=entering?eased:1-eased;int width=inputFocus.getWidth();previous.setTranslationX(-progress*width);page.setTranslationX((1-progress)*width);});
         animation.addListener(new android.animation.AnimatorListenerAdapter(){@Override public void onAnimationEnd(android.animation.Animator value){
             if(settingsAnimation!=animation)return;settingsAnimation=null;
-            shell.setTranslationX(0);page.setTranslationX(0);inputFocus.setDescendantFocusability(ViewGroup.FOCUS_BEFORE_DESCENDANTS);
-            if(entering){shell.setVisibility(View.GONE);resetPage(libraryVisible);page.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);}
-            else{inputFocus.removeView(page);settingsPage=null;settingsScreen=null;shell.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);}
+            previous.setTranslationX(0);page.setTranslationX(0);inputFocus.setDescendantFocusability(ViewGroup.FOCUS_BEFORE_DESCENDANTS);
+            if(entering){
+                previous.setVisibility(View.GONE);
+                if(previous==shell)resetPage(libraryVisible);
+                page.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+            }else{
+                inputFocus.removeView(page);
+                if(page==storagePage)storagePage=null;
+                else{settingsPage=null;settingsScreen=null;}
+                previous.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+            }
             inputFocus.requestFocus();
         }});animation.start();
     }

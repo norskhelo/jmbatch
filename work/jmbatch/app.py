@@ -96,7 +96,6 @@ class App:
         style.configure("Treeview", font=("Microsoft YaHei UI", 10), rowheight=34, background="white", fieldbackground="white", foreground=INK, borderwidth=0)
         style.configure("Treeview.Heading", font=("Microsoft YaHei UI", 10, "bold"), background="#e8eef3", padding=8)
         style.map("Treeview", background=[("selected", "#e5e5e9")], foreground=[("selected", INK)])
-        style.configure("Horizontal.TProgressbar", background=ACCENT, troughcolor="#dfe8ed", borderwidth=0, thickness=9)
         style.configure("TRadiobutton", background=BG, foreground=INK)
         style.configure("TCheckbutton", background=BG, foreground=INK)
         style.configure("TNotebook", background=BG, borderwidth=0)

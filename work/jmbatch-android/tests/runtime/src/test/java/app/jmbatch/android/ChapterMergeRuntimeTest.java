@@ -66,6 +66,7 @@ public class ChapterMergeRuntimeTest {
         assertEquals(base.uri,ChapterMerge.download(store,task,pages(145),()->{}));
         library.sync(store.snapshot());assertEquals(1,library.list("",false).size());
         assertEquals(245,library.byUri(base.uri).chapterCount);
+        assertEquals(245,library.byUri(base.uri).pageCount);
         AlbumStorage.Album merged=AlbumStorage.load(c,Uri.parse(base.uri));assertEquals(245,merged.images.size());
         assertEquals(245,merged.images.get(244).chapter);
         assertArrayEquals(Files.readAllBytes(jpeg.toPath()),Files.readAllBytes(AlbumStorage.local(c,merged.images.get(244).uri).toPath()));
@@ -85,6 +86,7 @@ public class ChapterMergeRuntimeTest {
         Core.writePdf(expected,Arrays.asList(page,page,page),(a,b)->{});
         assertArrayEquals(Files.readAllBytes(expected.toPath()),Files.readAllBytes(AlbumStorage.local(c,Uri.parse(base.uri)).toPath()));
         assertTrue(store.cleanupNotice,store.cleanupNotice.isEmpty());assertEquals(3,library.byUri(base.uri).chapterCount);
+        assertEquals(3,library.byUri(base.uri).pageCount);
     }
     @Test public void journalFinishesAfterQueueWriteFailsWithoutAddingPagesTwice()throws Exception {
         LibraryStore.Entry base=book("images","base",2);Store.Task update=taskFor(base,1);
@@ -95,6 +97,7 @@ public class ChapterMergeRuntimeTest {
         try{ChapterMerge.download(store,update,pages(1),()->{});fail();}catch(IOException expected){assertEquals(true,expected.getMessage().contains("full disk"));}
         resetSingletons();store=Store.get(c);library=LibraryStore.get(c);
         assertEquals("done",store.tasks.get(0).status);assertEquals(1,library.list("",false).size());assertEquals(3,library.byUri(base.uri).chapterCount);
+        assertEquals(3,library.byUri(base.uri).pageCount);
         assertEquals(3,AlbumStorage.load(c,Uri.parse(base.uri)).images.size());assertFalse(new File(c.getFilesDir(),"chapter-merge.json").exists());
     }
     @Test public void safOriginalNameAndFolderSurviveStorageFailureThenRetry()throws Exception {

@@ -2,20 +2,67 @@ package app.jmbatch.android;
 
 import android.content.Context;
 import android.graphics.*;
-import java.util.ArrayList;
-import java.util.List;
+import java.io.ByteArrayOutputStream;
+import java.util.*;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 /** Bounded local preview using the same 3:4 aspect ratio as a single cover. */
 final class CollectionCover {
     private static final int WIDTH=144, HEIGHT=192;
 
-    static Bitmap load(Context context,List<LibraryStore.Entry> entries){
+    static void forget(Context context,String folder){
+        LibraryCover.cache(context).forget("collection\n"+folder);
+    }
+
+    static Bitmap load(Context context,String folder,List<LibraryStore.Entry> entries){
+        if(entries.isEmpty())return compose(Collections.emptyList());
+        CoverDiskCache disk=LibraryCover.cache(context);
+        String key="collection\n"+folder;
+        List<LibraryStore.Entry> members=entries.subList(0,Math.min(4,entries.size()));
+        JSONArray sources=new JSONArray();
+        for(LibraryStore.Entry entry:members)sources.put(entry.format+"\n"+entry.uri);
+        Bitmap cached=restore(context,disk,key,sources);
+        if(cached!=null)return cached;
+
+        // Resolve members outside the cache lock. Never save a partial mosaic
+        // when a document provider is temporarily unavailable.
+        Map<String,String> verified=new LinkedHashMap<>();
         List<Bitmap> images=new ArrayList<>(4);
-        for(int i=0;i<Math.min(4,entries.size());i++){
-            Bitmap image=LibraryCover.load(context,entries.get(i));
+        for(LibraryStore.Entry entry:members){
+            Bitmap image=LibraryCover.load(context,entry,verified);
             if(image!=null)images.add(image);
         }
-        return compose(images);
+        Bitmap preview=compose(images);
+        if(images.size()!=members.size())return preview;
+        for(LibraryStore.Entry entry:members)if(!verified.containsKey(entry.uri))return preview;
+        try{
+            JSONObject version=new JSONObject().put("members",sources).put("files",new JSONObject(verified));
+            ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+            if(preview.compress(Bitmap.CompressFormat.PNG,100,bytes))disk.remember(key,version.toString(),bytes.toByteArray());
+        }catch(Exception|OutOfMemoryError ignored){ /* The in-memory preview is still usable. */ }
+        return preview;
+    }
+
+    private static Bitmap restore(Context context,CoverDiskCache disk,String key,JSONArray sources){
+        try{
+            CoverDiskCache.Snapshot saved=disk.peek(key);
+            if(saved==null)return null;
+            JSONObject version=new JSONObject(saved.source);
+            if(!sources.toString().equals(version.getJSONArray("members").toString()))return null;
+            JSONObject files=version.getJSONObject("files");
+            for(Iterator<String> it=files.keys();it.hasNext();){
+                String uri=it.next();
+                if(!files.getString(uri).equals(LibraryCover.stamp(context,uri)))return null;
+            }
+            BitmapFactory.Options bounds=new BitmapFactory.Options();
+            bounds.inJustDecodeBounds=true;
+            BitmapFactory.decodeByteArray(saved.image,0,saved.image.length,bounds);
+            if(bounds.outWidth!=WIDTH||bounds.outHeight!=HEIGHT)return null;
+            Bitmap image=BitmapFactory.decodeByteArray(saved.image,0,saved.image.length);
+            if(image!=null)disk.file(key).setLastModified(System.currentTimeMillis());
+            return image;
+        }catch(Exception|OutOfMemoryError ignored){return null;}
     }
 
     static Bitmap compose(List<Bitmap> images){

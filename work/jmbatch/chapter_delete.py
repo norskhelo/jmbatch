@@ -162,7 +162,9 @@ def _delete_chapters(engine, key, selected, expected, cancelled, progress):
             previous = library.entries.copy()
             affected = [(t, t.result) for t in engine.tasks if t.result and library.key(t.result) == key]
             try:
-                library.entries = {new_key if k == key else k: dict(v, path=str(target), chapter_count=len(current["chapters"]) - len(removed)) if k == key else v for k, v in previous.items()}
+                remaining = [count for chapter, count in current["chapters"].items() if chapter not in removed]
+                updated = dict(previous[key], path=str(target), chapter_count=len(remaining), page_count=sum(remaining))
+                library.entries = {new_key if k == key else k: updated if k == key else v for k, v in previous.items()}
                 library.save()
                 for task, _ in affected:
                     task.result = str(target)

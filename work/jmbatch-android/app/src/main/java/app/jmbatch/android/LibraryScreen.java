@@ -58,11 +58,13 @@ public final class LibraryScreen {
     private final List<Button> singleButtons=new ArrayList<>(),batchButtons=new ArrayList<>();
     private boolean batchMode;
     private BaseAdapter adapter;
-    private final ThreadPoolExecutor coverWorker=new ThreadPoolExecutor(1,1,0L,TimeUnit.MILLISECONDS,new ArrayBlockingQueue<>(24));
+    private static final int MAX_PENDING_COVERS=24;
+    private final ThreadPoolExecutor coverWorker=new ThreadPoolExecutor(1,1,0L,TimeUnit.MILLISECONDS,new ArrayBlockingQueue<>(MAX_PENDING_COVERS));
     private static final class Cover {final Bitmap bitmap;Cover(Bitmap bitmap){this.bitmap=bitmap;}}
     private final LruCache<String,Cover> coverCache=new LruCache<String,Cover>(8*1024*1024){protected int sizeOf(String key,Cover cover){return cover.bitmap==null?1024:cover.bitmap.getByteCount();}};
     private final Set<String> coverPending=new HashSet<>();
     private int coverGeneration;
+    private boolean coverScrolling;
     private List<LibraryStore.Entry> entries=new ArrayList<>();
     private boolean busy,loading;
     private boolean returningFromReader;
@@ -94,6 +96,8 @@ public final class LibraryScreen {
         batchActions.setVisibility(View.GONE);selectionTitle.setVisibility(View.VISIBLE);modeButton.setText("批量处理");
         long now=SystemClock.uptimeMillis();MotionEvent cancel=MotionEvent.obtain(now,now,MotionEvent.ACTION_CANCEL,0,0,0);
         list.dispatchTouchEvent(cancel);cancel.recycle();list.smoothScrollBy(0,0);list.restorePosition(0,0);
+        coverScrolling=false;
+        cancelCoverJobs();
         load(false);
     }
     public void resume(){if(returningFromReader&&visible()){returningFromReader=false;load();}}
@@ -131,7 +135,14 @@ public final class LibraryScreen {
         breadcrumb=Ui.text(activity,"漫画库",12);breadcrumb.setTextColor(Ui.MUTED);backButton=button("返回漫画库",()->navigate(""));
         status=Ui.text(activity,"",12);status.setTextColor(Ui.MUTED);
         Ui.gap(root,12);tiles=true;list=new LibraryGridView(activity);list.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);list.setHorizontalSpacing(dp(6));list.setVerticalSpacing(dp(10));list.setNumColumns(4);list.setChoiceMode(ListView.CHOICE_MODE_NONE);adapter=new CoverAdapter();list.setAdapter(adapter);root.addView(list,new LinearLayout.LayoutParams(-1,0,1));
-        list.setOnScrollListener(new AbsListView.OnScrollListener(){public void onScroll(AbsListView v,int first,int count,int total){}public void onScrollStateChanged(AbsListView v,int state){if(state==SCROLL_STATE_IDLE)adapter.notifyDataSetChanged();}});
+        list.setOnScrollListener(new AbsListView.OnScrollListener(){
+            public void onScroll(AbsListView v,int first,int count,int total){fillVisibleCovers();}
+            public void onScrollStateChanged(AbsListView v,int state){
+                coverScrolling=state!=SCROLL_STATE_IDLE;
+                if(coverScrolling)cancelCoverJobs();else fillVisibleCovers();
+            }
+        });
+        list.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->fillVisibleCovers());
         list.setOnItemClickListener((p,v,position,id)->itemClick(position));list.setOnItemLongClickListener((p,v,position,id)->itemLongClick(position));
 
         sheet=Ui.column(activity);sheet.setPadding(dp(16),dp(18),dp(16),dp(20));sheet.setBackground(Ui.shape(activity,android.graphics.Color.WHITE,18,true));sheet.setElevation(dp(12));selectionTitle=Ui.text(activity,"",16);selectionTitle.setTypeface(null,android.graphics.Typeface.BOLD);selectionTitle.setGravity(Gravity.CENTER);sheet.addView(selectionTitle);Ui.gap(sheet,14);
@@ -196,10 +207,56 @@ public final class LibraryScreen {
         if(value){selectionTitle.setVisibility(View.VISIBLE);moveBar.setVisibility(View.GONE);Ui.sheet(sheet);}else if(!moving)sheet.setVisibility(View.GONE);
         adapter.notifyDataSetChanged();counts();
     }
-    private void resetCovers(){coverGeneration++;coverWorker.getQueue().clear();coverPending.clear();coverCache.evictAll();}
+    private void cancelCoverJobs(){
+        coverGeneration++;
+        coverWorker.getQueue().clear();
+        coverPending.clear();
+    }
+    private void resetCovers(){cancelCoverJobs();coverCache.evictAll();}
+
+    // GridView also binds rows just to measure them. Dispatch work only for
+    // attached rows, and only while idle. A fast fling can still use the LRU.
+    private void fillVisibleCovers(){
+        if(coverScrolling||!visible()||coverWorker.isShutdown())return;
+        int first=list.getFirstVisiblePosition();
+        if(first<0)return;
+        for(int i=0;i<list.getChildCount()&&first+i<entries.size();i++){
+            if(!(list.getChildAt(i) instanceof CoverRow))continue;
+            CoverRow row=(CoverRow)list.getChildAt(i);
+            LibraryStore.Entry entry=entries.get(first+i);
+            if(!entry.uri.equals(row.boundUri))continue;
+            Cover cover=coverCache.get(entry.uri);
+            if(cover!=null){row.showCover(entry,cover.bitmap);continue;}
+            if(row.displayed==null&&coverPending.size()<MAX_PENDING_COVERS&&coverPending.add(entry.uri))
+                requestCover(entry,first+i);
+        }
+    }
+    private void requestCover(LibraryStore.Entry entry,int position){
+        final int ticket=coverGeneration;
+        List<LibraryStore.Entry> previews=collectionPreviews.getOrDefault(entry.uri,Collections.emptyList());
+        try{
+            coverWorker.execute(()->{
+                Context context=activity.getApplicationContext();
+                Bitmap result=entry.isCollection()?CollectionCover.load(context,entry.uri,previews):LibraryCover.load(context,entry);
+                main.post(()->{
+                    if(!visible()||ticket!=coverGeneration)return;
+                    boolean full=coverPending.size()==MAX_PENDING_COVERS;
+                    coverPending.remove(entry.uri);
+                    coverCache.put(entry.uri,new Cover(result));
+                    View tile=list.getChildAt(position-list.getFirstVisiblePosition());
+                    boolean same=tile instanceof CoverRow&&entry.uri.equals(((CoverRow)tile).boundUri);
+                    if(same)((CoverRow)tile).showCover(entry,result);
+                    // A large viewport may have overflowed the queue, or a sort
+                    // may have moved this entry to a different tile.
+                    if(full||!same)fillVisibleCovers();
+                });
+            });
+        }catch(RejectedExecutionException error){coverPending.remove(entry.uri);}
+    }
     private final class CoverRow extends LinearLayout implements Checkable {
         final ImageView image;final TextView placeholder,star,number;final CheckedTextView text;final boolean tile=tiles;
         final TaskSelectionBox choice;boolean choosing;String boundUri;
+        private Bitmap displayed;
         private android.graphics.drawable.Drawable folderIcon;
         CoverRow(){
             super(activity);
@@ -239,7 +296,7 @@ public final class LibraryScreen {
                 setBackground(Ui.shape(activity,Color.WHITE,10,true));
             }
             image=new ImageView(activity);image.setScaleType(ImageView.ScaleType.CENTER_CROP);frame.addView(image,new FrameLayout.LayoutParams(-1,-1));
-            placeholder=new TextView(activity);placeholder.setText("暂无\n封面");placeholder.setTextSize(12);placeholder.setGravity(Gravity.CENTER);placeholder.setTextColor(Color.rgb(97,115,135));frame.addView(placeholder,new FrameLayout.LayoutParams(-1,-1));
+            placeholder=new TextView(activity);placeholder.setText("暂无\n封面");placeholder.setTextSize(12);placeholder.setGravity(Gravity.CENTER);placeholder.setTextColor(Ui.SECONDARY_TEXT);frame.addView(placeholder,new FrameLayout.LayoutParams(-1,-1));
             star=Ui.text(activity,"★",22);star.setTextColor(0xffd6a039);FrameLayout.LayoutParams badge=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.LEFT);badge.leftMargin=dp(4);frame.addView(star,badge);
             choice=new TaskSelectionBox(activity);choice.setFocusable(false);choice.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);frame.addView(choice,new FrameLayout.LayoutParams(dp(28),dp(28),Gravity.TOP|Gravity.RIGHT));
             addView(frame,new LinearLayout.LayoutParams(tile?-1:dp(64),tile?-2:dp(86)));
@@ -260,6 +317,15 @@ public final class LibraryScreen {
             LinearLayout.LayoutParams line=new LinearLayout.LayoutParams(tile?-1:-2,-2);
             line.gravity=tile?Gravity.CENTER_HORIZONTAL:Gravity.CENTER_VERTICAL;
             addView(number,line);
+        }
+        private void showCover(LibraryStore.Entry entry,Bitmap bitmap){
+            if(entry.uri.equals(boundUri)&&displayed==bitmap)return;
+            boundUri=entry.uri;
+            displayed=bitmap;
+            image.setImageBitmap(bitmap);
+            image.setContentDescription(entry.isCollection()?"收藏夹内漫画封面预览":bitmap==null?"暂无封面":"第一页封面");
+            placeholder.setText(entry.isCollection()?"收藏夹":"暂无\n封面");
+            placeholder.setVisibility(bitmap==null?View.VISIBLE:View.GONE);
         }
         private void bindNumber(LibraryStore.Entry entry){
             boolean folder=entry.isCollection();
@@ -303,17 +369,10 @@ public final class LibraryScreen {
             if(!entry.title.contentEquals(row.text.getText()))row.text.setText(entry.title);
             row.bindNumber(entry);
             row.star.setVisibility(entry.favorite?View.VISIBLE:View.GONE);
-            row.bindChoice((batchMode||moving)&&!entry.isCollection(),selected.contains(entry.uri),entry.uri.equals(row.boundUri));row.boundUri=entry.uri;
+            row.bindChoice((batchMode||moving)&&!entry.isCollection(),selected.contains(entry.uri),entry.uri.equals(row.boundUri));
             row.text.setSelected(true);
-            Cover cover=coverCache.get(entry.uri);Bitmap bitmap=cover==null?null:cover.bitmap;
-            row.image.setImageBitmap(bitmap);row.image.setContentDescription(entry.isCollection()?"收藏夹内漫画封面预览":bitmap==null?"暂无封面":"第一页封面");row.placeholder.setText(entry.isCollection()?"收藏夹":"暂无\n封面");row.placeholder.setVisibility(bitmap==null?View.VISIBLE:View.GONE);
-            if(cover==null&&!coverPending.contains(entry.uri)&&!coverWorker.isShutdown()){
-                final int ticket=coverGeneration;coverPending.add(entry.uri);
-                final List<LibraryStore.Entry> previews=collectionPreviews.getOrDefault(entry.uri,Collections.emptyList());
-                try{coverWorker.execute(()->{Bitmap result=entry.isCollection()?CollectionCover.load(activity.getApplicationContext(),previews):LibraryCover.load(activity.getApplicationContext(),entry);main.post(()->{
-                    if(!visible()||ticket!=coverGeneration)return;coverPending.remove(entry.uri);coverCache.put(entry.uri,new Cover(result));adapter.notifyDataSetChanged();
-                });});}catch(RejectedExecutionException error){coverPending.remove(entry.uri);}
-            }
+            Cover cover=coverCache.get(entry.uri);
+            row.showCover(entry,cover==null?null:cover.bitmap);
             return row;
         }
     }
@@ -355,10 +414,11 @@ public final class LibraryScreen {
         });
     }
     private interface Operation{String run()throws Exception;}
-    private void perform(Operation operation,Runnable success){
+    private void perform(Operation operation,Runnable success){perform(operation,success,true);}
+    private void perform(Operation operation,Runnable success,boolean reload){
         if(busy||loading||!visible())return;busy=true;generation++;cancelled.set(false);stop.setEnabled(true);list.setEnabled(false);query.setEnabled(false);favorites.setEnabled(false);if(dialog!=null)dialog.setCancelable(false);counts();status.setText("正在处理…");
         worker.execute(()->{String failure=null,result="";try{library=LibraryStore.get(activity);result=operation.run();}catch(OperationCanceledException | CancellationException e){result="操作已取消，未导入文件";}catch(SecurityException e){failure="目录授权失效或没有写入权限，请重新选择原保存目录授权后重试。";}catch(Exception e){failure=e.getMessage()==null?e.getClass().getSimpleName():e.getMessage();}
-            final String error=failure,done=result;main.post(()->{busy=false;scanSignal=null;if(!visible())return;stop.setEnabled(false);list.setEnabled(true);query.setEnabled(true);favorites.setEnabled(true);if(dialog!=null)dialog.setCancelable(true);report=error==null?done:"操作未完成";if(error!=null)message(error);else if(success!=null)success.run();load();});});
+            final String error=failure,done=result;main.post(()->{busy=false;scanSignal=null;if(!visible())return;stop.setEnabled(false);list.setEnabled(true);query.setEnabled(true);favorites.setEnabled(true);if(dialog!=null)dialog.setCancelable(true);report=error==null?done:"操作未完成";if(error!=null)message(error);else if(success!=null)success.run();if(reload)load();else counts();});});
     }
     private void message(String text){if(visible())Ui.alert(activity).setMessage(text).setPositiveButton("确定",null).show();}
     private void navigate(String key){
@@ -404,14 +464,24 @@ public final class LibraryScreen {
     private void confirmRemove(boolean delete){
         List<LibraryStore.Entry> items=selection();if(items.isEmpty())return;
         if(!delete){Ui.confirm(activity,"是否移除记录（文件保留）",()->perform(()->library.removeMany(store,items,false,cancelled::get,(d,t)->{}).summary(),null));return;}
+        confirmFileRemoval(items,null);
+    }
+    boolean fileOperationBusy(){return busy;}
+    void confirmFileRemoval(List<LibraryStore.Entry> items,Runnable afterRemoval){
+        if(items.isEmpty())return;
+        if(busy||loading){Ui.notice(activity,"漫画库正在处理，请稍后重试");return;}
         Map<String,ChapterDeletion.Plan> plans=new LinkedHashMap<>();
         perform(()->{for(LibraryStore.Entry item:items)plans.put(item.uri,ChapterDeletion.inspect(activity,item,cancelled::get));return "请选择要删除的文件或章节";},()->{
             LinearLayout choices=Ui.column(activity);Map<String,Set<Integer>> removed=new LinkedHashMap<>();
+            if(afterRemoval!=null)choices.addView(Ui.text(activity,"已选中 "+items.size()+" 本漫画。整本删除将同时移除本地文件和漫画库记录。",14));
             for(LibraryStore.Entry item:items){ChapterDeletion.Plan plan=plans.get(item.uri);Set<Integer> selectedChapters=new LinkedHashSet<>(plan.counts.keySet());removed.put(item.uri,selectedChapters);if(plan.counts.size()<2)continue;choices.addView(Ui.text(activity,title(item),14));
                 for(Integer chapter:plan.counts.keySet()){CheckBox choice=Ui.checkBox(activity);choice.setText(plan.counts.size()>1?"第 "+chapter+" 章 · "+plan.counts.get(chapter)+" 页":"整本漫画");choice.setChecked(true);choice.setOnCheckedChangeListener((v,on)->{if(on)selectedChapters.add(chapter);else selectedChapters.remove(chapter);});choices.addView(choice);}}
             ScrollView scroll=new ScrollView(activity);scroll.addView(choices);scroll.setLayoutParams(new LinearLayout.LayoutParams(-1,Math.min(dp(300),dp(64)*items.size()+dp(36)*plans.values().stream().mapToInt(p->p.counts.size()).sum())));
-            Ui.confirm(activity,"是否删除文件",choices.getChildCount()==0?null:scroll,()->perform(()->{List<LibraryStore.Entry> full=new ArrayList<>();StringBuilder result=new StringBuilder();for(LibraryStore.Entry item:items){Set<Integer> selectedChapters=removed.get(item.uri);ChapterDeletion.Plan plan=plans.get(item.uri);if(selectedChapters.isEmpty())continue;if(selectedChapters.size()==plan.counts.size())full.add(item);else result.append(ChapterDeletion.delete(activity,store,item,plan,selectedChapters,cancelled::get,text->{})).append("\n");}if(!full.isEmpty())result.append(library.removeMany(store,full,true,cancelled::get,(d,t)->{}).summary());return result.toString();},()->setBatchMode(false)));
-        });
+            Ui.confirm(activity,"是否删除文件",choices.getChildCount()==0?null:scroll,()->perform(()->{List<LibraryStore.Entry> full=new ArrayList<>();StringBuilder result=new StringBuilder();for(LibraryStore.Entry item:items){Set<Integer> selectedChapters=removed.get(item.uri);ChapterDeletion.Plan plan=plans.get(item.uri);if(selectedChapters.isEmpty())continue;if(selectedChapters.size()==plan.counts.size())full.add(item);else result.append(ChapterDeletion.delete(activity,store,item,plan,selectedChapters,cancelled::get,text->{})).append("\n");}if(!full.isEmpty())result.append(library.removeMany(store,full,true,cancelled::get,(d,t)->{}).summary());return result.toString();},()->{
+                if(afterRemoval==null)setBatchMode(false);
+                else{afterRemoval.run();if(!report.isEmpty())Ui.notice(activity,report);}
+            }));
+        },false); // Inspection is read-only. A reload here could block an immediate confirmation.
     }
     private void sortCached(){
         try{
@@ -422,24 +492,24 @@ public final class LibraryScreen {
     private void prepareMetadata(){
         if(metadataScanning||!visible())return;
         List<LibraryStore.Entry> pending=new ArrayList<>();
-        try{for(LibraryStore.Entry item:library.list("",false))if((item.chapterCount<0||item.sizeBytes<0)&&metadataScanAttempted.add(item.uri))pending.add(item);}
+        try{for(LibraryStore.Entry item:library.list("",false))if((item.chapterCount<0||item.pageCount<0)&&metadataScanAttempted.add(item.uri))pending.add(item);}
         catch(Exception error){status.setText(error.getMessage());return;}
         if(pending.isEmpty())return;metadataScanning=true;
         worker.execute(()->{
             boolean changed=false;String failure=null;
-            try{changed=library.fillSizes(pending);changed|=library.fillChapterCounts(pending);}catch(Exception error){failure=error.getMessage();}
+            try{changed=library.fillBookCounts(pending);}catch(Exception error){failure=error.getMessage();}
             final boolean updated=changed;final String problem=failure;
             main.post(()->{
                 metadataScanning=false;if(!visible())return;
                 if(problem!=null){status.setText("漫画信息保存失败："+problem);return;}
-                if(updated&&(sort.equals("chapters")||sort.equals("size"))&&!busy&&!loading)sortCached();
+                if(updated&&(sort.equals("chapters")||sort.equals("pages"))&&!busy&&!loading)sortCached();
                 prepareMetadata();
             });
         });
     }
     private void sortMenu(){
         PopupMenu menu=new PopupMenu(activity,sortButton);
-        String[] names={"名称","时间","大小","章节数","序号"},values={"name","time","size","chapters","number"};
+        String[] names={"名称","时间","总页数","章节数","序号"},values={"name","time","pages","chapters","number"};
         for(int i=0;i<names.length;i++){
             CharSequence label=names[i];
             if(sort.equals(values[i])){

@@ -64,7 +64,7 @@ class DownloadList(DisplayView):
             active=task.status in ('running','resetting')
             finished=task.status=='done'
             status=str(data['values'][2])
-            color='#b42336' if failure else BLUE if active else '#545e70'
+            color='#b42336' if failure else EMPHASIS if active else SECONDARY_TEXT
             state_y=top+self.title_height+3
             self.canvas.create_text(left,state_y,text=status,anchor='nw',fill=color,font=self.tile_font)
             amount=percent(task.done,task.total,task.status)
@@ -76,9 +76,9 @@ class DownloadList(DisplayView):
                 room=edge-start-self.tile_font.measure(label)-6
                 if room>12:self.canvas.create_text(start,state_y,text=self._lines(count,room,1),anchor='nw',fill=MUTED,font=self.tile_font)
             bar_y=state_y+self.line_height+5
-            rounded(self.canvas,left,bar_y,space,5,2,fill='#e4e8ee',outline='')
+            rounded(self.canvas,left,bar_y,space,5,2,fill=PROGRESS_TRACK,outline='')
             if amount:
-                rounded(self.canvas,left,bar_y,max(1,space*amount/100),5,2,fill=BLUE if active else '#969ead',outline='')
+                rounded(self.canvas,left,bar_y,max(1,space*amount/100),5,2,fill=EMPHASIS if active else INACTIVE_PROGRESS,outline='')
             detail_y=bar_y+10
             if failure:
                 self.canvas.create_text(left,detail_y,text=reason,anchor='nw',fill='#b42336',font=self.tile_font)

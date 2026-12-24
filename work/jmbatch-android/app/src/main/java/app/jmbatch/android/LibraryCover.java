@@ -8,13 +8,14 @@ import android.net.Uri;
 import android.os.ParcelFileDescriptor;
 import android.provider.DocumentsContract;
 import java.io.*;
+import java.util.Map;
 import java.util.zip.*;
 
 /** Local first-page previews only; never writes into a user's manga directory. */
 public final class LibraryCover {
-    private static CoverDiskCache cache(Context context){return new CoverDiskCache(new File(context.getFilesDir(),"covers"));}
+    static CoverDiskCache cache(Context context){return new CoverDiskCache(new File(context.getFilesDir(),"covers"));}
     private static String key(LibraryStore.Entry entry){return entry.format+"\n"+entry.uri;}
-    private static String stamp(Context context,String address)throws Exception {
+    static String stamp(Context context,String address)throws Exception {
         Uri uri=Uri.parse(address);File file=AlbumStorage.local(context,uri);
         if(file!=null){if(!file.exists())throw new FileNotFoundException();return file.lastModified()+"|"+file.length();}
         try(Cursor cursor=context.getContentResolver().query(uri,new String[]{DocumentsContract.Document.COLUMN_LAST_MODIFIED,DocumentsContract.Document.COLUMN_SIZE},null,null,null)){
@@ -39,6 +40,9 @@ public final class LibraryCover {
         });}catch(Exception|OutOfMemoryError ignored){}
     }
     public static Bitmap load(Context context,LibraryStore.Entry entry){
+        return load(context,entry,null);
+    }
+    static Bitmap load(Context context,LibraryStore.Entry entry,Map<String,String> verified){
         CoverDiskCache cache=cache(context);
         try{
             for(int attempt=0;attempt<2;attempt++){
@@ -50,7 +54,7 @@ public final class LibraryCover {
                         try(InputStream stream=AlbumStorage.open(context,first.uri)){return encoded(decode(stream),first.uri.toString(),version);}
                     }
                     return encoded(loadOriginal(context,entry),"","");
-                });
+                },verified);
                 if(data==null)return null;
                 try{return decode(new ByteArrayInputStream(data));}
                 catch(Exception error){cache.forget(key(entry));}

@@ -10,6 +10,7 @@ import ui_messages as messagebox
 from ui_common import *
 from core import Settings
 from storage_usage import managed_paths, measure
+from ui_storage import StorageDetails
 
 
 def storage_meter(body, app):
@@ -32,48 +33,57 @@ def storage_meter(body, app):
             body.after_cancel(timer)
             timer = None
 
-    def refresh():
+    def refresh(details=None):
         nonlocal active, timer
         stop()
         active = cancelled = threading.Event()
         result = queue.SimpleQueue()
         output = app.output_var.get().strip()
-        detail.configure(text='正在统计存储占用…')
-        bar.configure(value=0)
+        if details is None:
+            detail.configure(text='正在统计存储占用…')
+            bar.configure(value=0)
 
         def work():
             try:
-                paths, partial = managed_paths(app.engine, output, cancelled)
-                usage = measure(output, paths, cancelled, partial)
-                result.put((usage.describe(), usage.percent))
+                books = {} if details is not None else None
+                paths, partial = managed_paths(app.engine, output, cancelled, books)
+                result.put(measure(output, paths, cancelled, partial, books))
             except InterruptedError:
                 return
             except (OSError, ValueError):
-                result.put(('暂时无法读取存储占用', 0))
+                result.put(None)
 
         def poll():
             nonlocal timer
             timer = None
             try:
-                text, value = result.get_nowait()
+                usage = result.get_nowait()
             except queue.Empty:
                 timer = body.after(100, poll)
             else:
-                detail.configure(text=text)
-                bar.configure(value=value)
+                detail.configure(text=usage.describe() if usage else '暂时无法读取存储占用')
+                bar.configure(value=usage.percent if usage else 0)
+                if details is not None and details.winfo_exists():
+                    details.display(usage)
 
         threading.Thread(target=work, name='jm-storage-usage', daemon=True).start()
         timer = body.after(100, poll)
+
+        def leave():
+            if active is cancelled and timer is not None:
+                refresh()
+        return leave
 
     ttk.Button(heading, text='刷新', command=refresh).pack(side='right')
     body.bind('<Destroy>', lambda event: stop() if event.widget is body else None, add='+')
     return refresh
 
 
-def slide(app, entering, finished):
+def slide(app, entering, finished, previous=None, page=None):
     """Move the two live pages together, with the same path in reverse on return."""
     if getattr(app,'settings_transition',None) is not None:return
-    page=app.settings_page
+    previous=previous or app.main_page
+    page=page or app.settings_page
     state=app.settings_transition=object()
     tag=getattr(app,'settings_input_tag',None)
     if tag is None:
@@ -85,10 +95,10 @@ def slide(app, entering, finished):
     def bind(widget):
         if tag not in widget.bindtags():widget.bindtags((tag,)+widget.bindtags())
         for child in widget.winfo_children():bind(child)
-    bind(app.main_page);bind(page)
+    bind(previous);bind(page)
     app.root.focus_set()
-    app.main_page.pack_forget()
-    app.main_page.place(relx=0 if entering else -1,y=0,relwidth=1,relheight=1)
+    if previous is app.main_page:previous.pack_forget()
+    previous.place(relx=0 if entering else -1,y=0,relwidth=1,relheight=1)
     page.place(relx=1 if entering else 0,y=0,relwidth=1,relheight=1);page.lift()
     app.root.update_idletasks()
     # Tk child HWNDs otherwise reuse stale pixels while their parents slide.
@@ -101,19 +111,24 @@ def slide(app, entering, finished):
         if getattr(app,'settings_transition',None) is not state:return
         t=min(1,(time.monotonic()-started)/.3);eased=t*t*(3-2*t)
         progress=eased if entering else 1-eased
-        app.main_page.place_configure(relx=-progress);page.place_configure(relx=1-progress)
+        previous.place_configure(relx=-progress);page.place_configure(relx=1-progress)
         app.root.update_idletasks()
         redraw(app.root.winfo_id(),None,None,0x185)  # invalidate, erase, all children, update now
         app.root.update_idletasks()
         if t<1:app.settings_animation=app.root.after(16,frame)
         else:
             app.settings_transition=None;app.settings_animation=None
-            app.main_page.place_forget()
             if entering:
+                previous.place_forget()
                 page.place_configure(relx=0)
-                from ui_main import reset_page
-                reset_page(app,app.library_visible)
-            else:app.main_page.pack(fill='both',expand=True)
+                if previous is app.main_page:
+                    from ui_main import reset_page
+                    reset_page(app,app.library_visible)
+            elif previous is app.main_page:
+                previous.place_forget()
+                previous.pack(fill='both',expand=True)
+            else:
+                previous.place_configure(relx=0)
             finished()
     frame()
 
@@ -150,7 +165,7 @@ def show(app):
         for i,anchor in enumerate(anchors):
             if anchor.winfo_y()<=top+28:index=i
         if body.winfo_height()>canvas.winfo_height()+8 and float(last)>=.999:index=len(anchors)-1
-        for i,link in enumerate(links):link.configure(fg=BLUE if i==index else INK,bg='#d1d5df' if i==index else '#edf0f5')
+        for i,link in enumerate(links):link.configure(fg=EMPHASIS if i==index else INK,bg='#d1d5df' if i==index else '#edf0f5')
     canvas.configure(yscrollcommand=scroll)
     def wheel(e):
         widget=e.widget
@@ -183,7 +198,26 @@ def show(app):
     ttk.Button(directories,text='打开当前保存目录',command=open_current_directory).pack(side='left')
     from cleanup_ui import show_cleanup
     refresh_usage=storage_meter(body,app)
-    ttk.Button(body,text='清除缓存',command=lambda:show_cleanup(app,refresh_usage)).pack(anchor='w',pady=4)
+    def open_details():
+        if app.settings_transition is not None:return
+        close_settings=app.close_settings
+        def returned():
+            details.destroy()
+            app.close_settings=close_settings
+            details_button.focus_set()
+        def close_details():
+            if app.settings_transition is not None:return
+            if details.handle_back():return
+            details.leave()
+            slide(app,False,returned,page,details)
+        details=StorageDetails(app,close_details,refresh_usage)
+        app.close_settings=close_details
+        details.refresh()
+        slide(app,True,details.back.focus_set,page,details)
+    storage_actions=ttk.Frame(body);storage_actions.pack(fill='x',pady=4)
+    ttk.Button(storage_actions,text='清除缓存',command=lambda:show_cleanup(app,refresh_usage)).pack(side='left',padx=(0,8))
+    details_button=ttk.Button(storage_actions,text='详情',command=open_details)
+    details_button.pack(side='left')
     def directory_changed(*_):
         refresh_path()
         refresh_usage()
@@ -196,6 +230,6 @@ def show(app):
     ttk.Label(body,text='多章节观看模式').pack(anchor='w');row=ttk.Frame(body);row.pack(fill='x',pady=(10,4))
     for label,value in [('多章节合一',1),('分章节观看',2)]:ttk.Radiobutton(row,text=label,value=value,variable=chapter,command=save).pack(side='left',padx=(0,24))
     row=section('更新');update_button=ttk.Button(row,text='检查更新');update_button.pack(side='left',padx=(16,8));app.updates.bind_settings_button(update_button);ttk.Button(row,text='更新日志',command=app.updates.show_notes).pack(side='left')
-    section('软件说明');description=ttk.Label(body,text='本软件主要为作者自用，维护与开发均由 AI 进行',wraplength=425);description.pack(anchor='w');body.bind('<Configure>',lambda e:description.configure(wraplength=max(120,e.width-32)),add='+');ttk.Label(body,text='详情请见：').pack(anchor='w');repo=ttk.Label(body,text='github.com/norskhelo/jmbatch',foreground=BLUE,cursor='hand2');repo.pack(anchor='w');repo.bind('<Button-1>',lambda e:__import__('webbrowser').open('https://github.com/norskhelo/jmbatch'))
+    section('软件说明');description=ttk.Label(body,text='本软件主要为作者自用，维护与开发均由 AI 进行',wraplength=425);description.pack(anchor='w');body.bind('<Configure>',lambda e:description.configure(wraplength=max(120,e.width-32)),add='+');ttk.Label(body,text='详情请见：').pack(anchor='w');repo=ttk.Label(body,text='github.com/norskhelo/jmbatch',foreground=EMPHASIS,cursor='hand2');repo.pack(anchor='w');repo.bind('<Button-1>',lambda e:__import__('webbrowser').open('https://github.com/norskhelo/jmbatch'))
     initializing[0]=False;app.close_settings=lambda:save(True)
     slide(app,True,back.focus_set);page.after_idle(lambda:scroll(*canvas.yview()))

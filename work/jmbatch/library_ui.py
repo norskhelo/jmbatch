@@ -25,11 +25,12 @@ class LibraryWindow:
         from covers import CoverWorker
         from cover_cache import CoverCache
         cache = CoverCache(self.library.path.parent)
-        from collection_covers import load_collection_cover
-        self.cover_worker = CoverWorker(lambda path, fmt: load_collection_cover(path, cache.load) if fmt == "collection" else cache.load(path, fmt))
+        self.cover_worker = CoverWorker(cache.load)
         self.cover_generation = 0
         self.cover_pending = set()
         self.cover_images = OrderedDict()
+        self.cover_top = 0.0
+        self.cover_timer = None
         from ui_library import build
         build(self,parent)
 
@@ -266,16 +267,34 @@ class LibraryWindow:
         update_mode(self)
         self.details()
 
+    def cancel_cover_jobs(self):
+        self.cover_generation += 1
+        self.cover_worker.clear()
+        self.cover_pending.clear()
+
+    def cover_scrolled(self, top):
+        # Only a change of position counts. Tk also reports the same position
+        # when a tile repaints or the scrollbar changes size.
+        if top == self.cover_top:
+            return
+        self.cover_top = top
+        if self.cover_pending:
+            self.cancel_cover_jobs()
+        if self.cover_timer is not None:
+            self.window.after_cancel(self.cover_timer)
+        self.cover_timer = self.window.after(100, self.poll_covers)
+
     def poll_covers(self):
         from PIL import ImageTk
         from covers import fit_cover
+        visible = self.tree.visible_keys()
         try:
             while True:
                 generation, key, result = self.cover_worker.results.get_nowait()
                 if generation != self.cover_generation:
                     continue
                 self.cover_pending.discard(key)
-                if not self.tree.exists(key):
+                if key not in visible:
                     continue
                 photo = ImageTk.PhotoImage(fit_cover(result), master=self.window) if result is not None else self.cover_placeholder
                 self.cover_images[key] = photo
@@ -287,7 +306,6 @@ class LibraryWindow:
         except queue.Empty:
             pass
         # Request only visible rows; Tk images are created only on Tk's thread.
-        visible = self.tree.visible_keys()
         for key in visible:
             if not key:
                 continue
@@ -296,11 +314,12 @@ class LibraryWindow:
             elif key not in self.cover_pending and key in self.visible_items:
                 item = self.visible_items[key]
                 try:
-                    self.cover_worker.jobs.put_nowait((self.cover_generation, key, item["path"], item["format"]))
+                    path = (key, item["path"]) if item["format"] == "collection" else item["path"]
+                    self.cover_worker.jobs.put_nowait((self.cover_generation, key, path, item["format"]))
                     self.cover_pending.add(key)
                 except queue.Full:
                     break
-        self.cover_timer = self.window.after(100, self.poll_covers)
+        self.cover_timer = self.window.after(25 if self.cover_pending else 100, self.poll_covers)
 
     def close(self):
         if self.busy:
@@ -342,24 +361,22 @@ class LibraryWindow:
         self.filter = current_filter
         from ui_library import sorted_items
         items = sorted_items(self,self.library.browse(*current_filter))
-        previous_folders = {k: v for k, v in self.visible_items.items() if k in self.library.collections}
+        previous = self.visible_items
         self.visible_items = dict(items)
-        current_folders = {k: v for k, v in items if k in self.library.collections}
         self.breadcrumb.set("漫画库 / " + self.library.collection_name(self.collection) if self.collection else "漫画库（默认收藏夹）")
         self.back_button.configure(state="normal" if self.collection else "disabled")
-        if previous_folders != current_folders and same_filter:
-            self.cover_generation += 1
-            self.cover_worker.clear()
-            self.cover_pending.clear()
-            self.cover_images.clear()
-            for key in children:
-                self.tree.item(key, image=self.cover_placeholder)
+        if same_filter:
+            changed = [key for key, item in items if key in previous and
+                       (item["format"] != previous[key]["format"] or item["path"] != previous[key]["path"])]
+            if changed:
+                self.cancel_cover_jobs()
+                for key in changed:
+                    self.cover_images.pop(key, None)
+                    self.tree.item(key, image=self.cover_placeholder)
         keys = [key for key, _ in items]
         present = set(keys)
         if not same_filter:
-            self.cover_generation += 1
-            self.cover_worker.clear()
-            self.cover_pending.clear()
+            self.cancel_cover_jobs()
             self.cover_images.clear()
             self.tree.delete(*children)
         else:
@@ -390,8 +407,8 @@ class LibraryWindow:
             self.tree.yview_moveto(0)
             self.reset_viewport = False
         self.details()
-        from ui_library import prepare_chapter_counts
-        prepare_chapter_counts(self)
+        from ui_library import prepare_book_counts
+        prepare_book_counts(self)
 
     def details(self, *_):
         if self.busy:
@@ -416,7 +433,10 @@ class LibraryWindow:
         self.cancelled.clear()
         self.stop_button.configure(state="normal")
         self.status.set("正在处理…")
-        self.window.grab_set()
+        # The storage page can initiate the same file operation while the
+        # library is off screen. Put the input grab on a mapped window.
+        grab = self.window if self.window.winfo_viewable() else self.app.root
+        grab.grab_set()
         def worker():
             try:
                 if file_keys is None:
@@ -440,7 +460,7 @@ class LibraryWindow:
                         continue
                     self.busy = False
                     self.stop_button.configure(state="disabled")
-                    self.window.grab_release()
+                    grab.grab_release()
                     try:
                         if kind == "error":
                             raise OSError(value)

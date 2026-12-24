@@ -51,7 +51,7 @@ def _cover_edge(width, height):
     return edge.resize((width, height), Image.Resampling.LANCZOS)
 
 
-class _MarqueeTitle(tk.Canvas):
+class MarqueeTitle(tk.Canvas):
     """A clipped single line; the parent owns timing and card interaction."""
     def __init__(self, parent):
         super().__init__(parent, highlightthickness=0, borderwidth=0, takefocus=False)
@@ -60,7 +60,7 @@ class _MarqueeTitle(tk.Canvas):
         self.started = time.monotonic()
         self.overflow = 0
         self.start_x = 1
-        for sequence in ('<ButtonPress-1>', '<ButtonRelease-1>', '<B1-Motion>',
+        for sequence in ('<ButtonPress-1>', '<ButtonRelease-1>', '<B1-Motion>', '<ButtonPress-3>',
                          '<MouseWheel>', '<Leave>'):
             self.bind(sequence, lambda event, seq=sequence: self._forward(parent, seq, event))
 
@@ -464,7 +464,7 @@ class DisplayView(ttk.Treeview):
             if library:
                 text_top = h + 5
                 if key not in self.title_views:
-                    self.title_views[key] = _MarqueeTitle(self.canvas)
+                    self.title_views[key] = MarqueeTitle(self.canvas)
                 viewport = self.title_views[key]
                 viewport.show(title, w, self.tile_font, 'white')
                 self.canvas.create_window(left,y+text_top,anchor='nw',window=viewport)

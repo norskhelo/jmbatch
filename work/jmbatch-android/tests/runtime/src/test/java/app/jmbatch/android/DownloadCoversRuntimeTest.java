@@ -5,6 +5,7 @@ import android.graphics.Bitmap;
 import android.graphics.Rect;
 import android.os.Looper;
 import android.util.LruCache;
+import android.view.View;
 import android.widget.ImageView;
 import android.widget.TextView;
 import java.io.File;
@@ -16,6 +17,7 @@ import org.junit.*;
 import org.junit.runner.RunWith;
 import org.robolectric.*;
 import org.robolectric.annotation.*;
+import static org.robolectric.util.ReflectionHelpers.getField;
 import static org.junit.Assert.*;
 
 /** Actual worker, LRU and view binding; cached synthetic bitmaps avoid device codecs. */
@@ -110,23 +112,81 @@ public class DownloadCoversRuntimeTest {
         covers.bind(task,target);assertNull(image.getDrawable());
         seed(task,blue);image.visible=true;covers.bind(task,target);flush();assertNotNull(image.getDrawable());
     }
-    @Test public void actualTaskRowShowsMetadataThenKnownPageProgress()throws Exception {
+    private static void assertFits(TextView... values){
+        for(TextView value:values){
+            String text=value.getText().toString();
+            assertEquals(text,1,value.getLineCount());
+            assertEquals(text,0,value.getLayout().getEllipsisCount(0));
+            assertTrue(text,value.getLayout().getLineWidth(0)<=value.getMeasuredWidth()-value.getCompoundPaddingLeft()-value.getCompoundPaddingRight());
+        }
+    }
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void actualTaskRowShowsMetadataThenKnownPageProgress()throws Exception {
         Field singleton=Store.class.getDeclaredField("instance");singleton.setAccessible(true);singleton.set(null,null);
+        task=new Store.Task("567890",new Store.Settings());task.status="running";
         Store store=Store.get(context);store.tasks.clear();store.tasks.add(task);
-        task.stage="metadata";task.phase="读取所选章节 17/145";task.done=27;task.total=0;
+        task.stage="metadata";task.phase="正在连接并获取会话";task.done=27;task.total=108;
         org.robolectric.android.controller.ActivityController<MainActivity> controller=Robolectric.buildActivity(MainActivity.class);
         MainActivity activity=controller.get();activity.setTheme(android.R.style.Theme_Material_Light_NoActionBar);
         try{
             controller.setup();
             Field rows=MainActivity.class.getDeclaredField("rows");rows.setAccessible(true);
             Object row=((java.util.Map)rows.get(activity)).get(task.key);
-            Field state=row.getClass().getDeclaredField("state"),percent=row.getClass().getDeclaredField("percent");
-            state.setAccessible(true);percent.setAccessible(true);
-            TextView label=(TextView)state.get(row),percentage=(TextView)percent.get(row);
-            assertEquals(task.phase,label.getText().toString());assertEquals("",percentage.getText().toString());
-            task.stage="download";task.total=108;
-            Method render=MainActivity.class.getDeclaredMethod("render");render.setAccessible(true);render.invoke(activity);
-            assertTrue(label.getText().toString().contains("27/108"));assertEquals("25%",percentage.getText().toString());
+            TextView label=getField(row,"state"),count=getField(row,"count"),percentage=getField(row,"percent");
+            android.widget.ProgressBar progress=getField(row,"progress");
+            assertEquals(Ui.EMPHASIS,label.getCurrentTextColor());
+            assertEquals(Ui.EMPHASIS,progress.getIndeterminateTintList().getDefaultColor());
+            assertEquals(Ui.PROGRESS_TRACK,progress.getProgressBackgroundTintList().getDefaultColor());
+            View card=getField(row,"card");
+            Method render=MainActivity.class.getDeclaredMethod("render");render.setAccessible(true);
+            // 320dp screen minus the page margins, panel padding and scrollbar.
+            int width=View.MeasureSpec.makeMeasureSpec(256,View.MeasureSpec.EXACTLY);
+            for(String phase:new String[]{"正在连接并获取会话","读取漫画与章节信息","读取所选章节 17/145","校验已有图片 27/108"}){
+                task.stage=phase.startsWith("校验")?"cache":"metadata";task.phase=phase;
+                render.invoke(activity);card.measure(width,0);
+                assertEquals(phase,label.getText().toString());
+                assertFits(label);
+                assertEquals("",count.getText().toString());assertEquals("",percentage.getText().toString());
+            }
+            task.phase="系统 DNS 返回全零地址，尝试备用 DNS：example.invalid";
+            render.invoke(activity);card.measure(width,0);
+            assertEquals(1,label.getLineCount());
+            assertTrue(label.getLayout().getEllipsisCount(0)>0);
+            task.stage="download";render.invoke(activity);card.measure(width,0);
+            assertEquals("下载中",label.getText().toString());
+            assertEquals(Ui.EMPHASIS,progress.getProgressTintList().getDefaultColor());
+            assertEquals("27/108 张",count.getText().toString());assertEquals("25%",percentage.getText().toString());
+            TextView amount=getField(row,"phase"),speed=getField(row,"speed");
+            float normal=label.getTextSize();
+            int lineHeight=amount.getMeasuredHeight();
+            assertFits(label,count,percentage,amount,speed);
+            assertEquals(normal,amount.getTextSize(),0f);
+
+            // The selection box takes another 50dp on a narrow phone.
+            int narrow=View.MeasureSpec.makeMeasureSpec(206,View.MeasureSpec.EXACTLY);
+            task.done=12345;task.total=23456;task.imageBytes=500L*1024*1024;task.speed=999*1024;
+            render.invoke(activity);card.measure(narrow,0);
+            assertFits(label,count,percentage,amount,speed);
+            assertEquals(normal,label.getTextSize(),0f);
+            assertTrue(count.getTextSize()<normal);assertTrue(amount.getTextSize()<normal);
+            assertEquals(lineHeight,amount.getMeasuredHeight());
+            assertEquals(count.getTextSize(),percentage.getTextSize(),0f);
+            assertEquals(amount.getTextSize(),speed.getTextSize(),0f);
+            card.measure(View.MeasureSpec.makeMeasureSpec(400,View.MeasureSpec.EXACTLY),0);
+            assertEquals(normal,count.getTextSize(),0f);assertEquals(normal,amount.getTextSize(),0f);
+            card.measure(narrow,0);
+            task.status="failed";task.error="网络请求超时，请检查网络连接或切换线路后重试。";
+            render.invoke(activity);card.measure(narrow,0);
+            assertEquals(2,amount.getLineCount());assertEquals(normal,amount.getTextSize(),0f);
+            assertTrue(amount.isClickable());assertEquals(View.GONE,speed.getVisibility());
+            assertEquals(0xffb42336,amount.getCurrentTextColor());
+            assertEquals(Ui.INACTIVE_PROGRESS,progress.getProgressTintList().getDefaultColor());
+            task.status="running";task.stage="metadata";task.phase="正在连接并获取会话";
+            task.done=task.total=0;task.imageBytes=task.speed=0;
+            render.invoke(activity);card.measure(narrow,0);
+            assertFits(label,amount,speed);
+            assertEquals(Ui.EMPHASIS,progress.getIndeterminateTintList().getDefaultColor());
+            assertEquals(normal,amount.getTextSize(),0f);assertFalse(amount.isClickable());
         }finally{controller.pause().stop().destroy();singleton.set(null,null);}
     }
     @Test public void activityColdStartHasCoverBeforeAnyRenderTimer()throws Exception {

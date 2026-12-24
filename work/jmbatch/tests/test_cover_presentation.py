@@ -1,6 +1,7 @@
 """Pixel checks for center cropping and the actual library's cached list covers."""
 import io
 import tempfile
+import threading
 import time
 import tkinter as tk
 import unittest
@@ -23,6 +24,54 @@ def landscape():
 
 
 class CoverPresentationTests(unittest.TestCase):
+    def test_scrolling_drops_waiting_jobs_and_only_fills_the_stopped_viewport(self):
+        with tempfile.TemporaryDirectory() as folder:
+            library = Library(Path(folder))
+            library.collections = {f'collection:{i}': f'Folder {i:03}' for i in range(100)}
+            root = tk.Tk()
+            root.withdraw()
+            gate = threading.Event()
+            calls = []
+            def load(path, fmt):
+                calls.append(path)
+                gate.wait(5)
+                return landscape()
+            def pump(until):
+                deadline = time.monotonic() + 5
+                while not until() and time.monotonic() < deadline:
+                    root.update()
+                    time.sleep(.005)
+                self.assertTrue(until())
+            try:
+                app = SimpleNamespace(root=root, engine=SimpleNamespace(library=library, tasks=[]))
+                ui = LibraryWindow(app)
+                ui.cover_worker.loader = load
+                pump(lambda: bool(calls))
+                self.assertGreater(ui.cover_worker.jobs.qsize(), 0)
+                ui.tree.yview_moveto(.35)
+                root.update_idletasks()
+                self.assertTrue(ui.cover_worker.jobs.empty())
+                gate.set()
+                # Several changes span more than one normal polling period.
+                for n in range(6):
+                    ui.tree.yview_moveto(.4 + n*.08)
+                    root.update()
+                    time.sleep(.025)
+                self.assertEqual(len(calls), 1)
+                final = set(ui.tree.visible_keys())
+                pump(lambda: final <= ui.cover_images.keys())
+                self.assertEqual(len(calls), 1 + len(final))
+                first = next(iter(final))
+                retained = ui.cover_images[first]
+                ui.tree.yview_moveto(0)
+                root.update_idletasks()
+                ui.tree.yview_moveto(.8)
+                root.update_idletasks()
+                self.assertIs(ui.cover_images[first], retained)
+            finally:
+                gate.set()
+                root.destroy()
+
     def test_every_slot_fills_proportionally_from_center_and_preserves_source(self):
         for size in ((240,96),(48,192),(72,96)):
             image=landscape() if size[0]>size[1] else Image.new('RGB',size,'green')
@@ -75,5 +124,47 @@ class CoverPresentationTests(unittest.TestCase):
                 for xy in ((4,4),(36,48),(67,91)):
                     self.assertEqual(image.getpixel(xy)[:3],(0,128,0))
                 self.assertEqual(cache.file(path,'zip').read_bytes(),cached)
+            finally:
+                root.destroy()
+
+    def test_membership_updates_only_the_affected_mosaic(self):
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder)
+            library = Library(home)
+            a = library.create_collection("A")
+            b = library.create_collection("B")
+            for i, (destination, color) in enumerate(((a, "red"), (b, "blue"), ("", "lime"))):
+                path = home / f"{i}.zip"
+                data = io.BytesIO()
+                Image.new("RGB", (72, 96), color).save(data, format="PNG")
+                with zipfile.ZipFile(path, "w") as archive:
+                    archive.writestr("00001.png", data.getvalue())
+                key = library.key(path)
+                library.entries[key] = dict(path=str(path), root=str(home), id=str(i), title=str(i),
+                                            collection=destination, format="zip", favorite=False,
+                                            page_count=1, chapter_count=1)
+            root = tk.Tk()
+            root.withdraw()
+            try:
+                ui = LibraryWindow(SimpleNamespace(root=root, engine=SimpleNamespace(library=library, tasks=[])))
+                def wait_for_covers():
+                    until = time.monotonic() + 5
+                    while not {a, b} <= ui.cover_images.keys() and time.monotonic() < until:
+                        root.update()
+                        time.sleep(.005)
+                    self.assertTrue({a, b} <= ui.cover_images.keys())
+                wait_for_covers()
+                retained = ui.cover_images[b]
+                self.assertEqual(ImageTk.getimage(ui.cover_images[a]).getpixel((5, 48))[:3], (255, 0, 0))
+                library.move_to_collection([key], a)
+                ui.render()
+                wait_for_covers()
+                self.assertIs(ui.cover_images[b], retained)
+                self.assertEqual(ImageTk.getimage(ui.cover_images[a]).getpixel((5, 48))[:3], (0, 255, 0))
+                self.assertEqual(ImageTk.getimage(ui.cover_images[a]).getpixel((65, 48))[:3], (255, 0, 0))
+                target = CoverCache(home).file(a, "collection")
+                self.assertTrue(target.exists())
+                library.delete_collection(a)
+                self.assertFalse(target.exists())
             finally:
                 root.destroy()

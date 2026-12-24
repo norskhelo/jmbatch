@@ -51,6 +51,10 @@ public final class CoverDiskCache {
         }
     }
     public byte[] get(String key,String uri,Stamps stamps,Loader loader)throws Exception {
+        return get(key,uri,stamps,loader,null);
+    }
+    /** A composite preview can inherit the exact source and first page we verified. */
+    byte[] get(String key,String uri,Stamps stamps,Loader loader,Map<String,String> verified)throws Exception {
         File file=file(key);
         synchronized(locks[(key.hashCode()&0x7fffffff)%locks.length]){
             String source=stamps.get(uri);
@@ -61,15 +65,24 @@ public final class CoverDiskCache {
                     if(!dependency.isEmpty()&&!stamps.get(dependency).equals(version))throw new IOException("首图已变化");
                     int size=input.readInt();if(size<=0||size>MAX_ENTRY)throw new IOException("封面无效");
                     byte[] bytes=new byte[size];input.readFully(bytes);if(input.read()!=-1)throw new IOException("封面无效");
+                    record(verified,uri,source,dependency,version);
                     file.setLastModified(System.currentTimeMillis());return bytes;
                 }
             }catch(Exception ignored){ /* Missing, stale or truncated entries are rebuilt. */ }
             Value value=loader.load();
             if(value==null||value.image==null)return null;
             if(value.image.length>0&&value.image.length<=MAX_ENTRY&&source.equals(stamps.get(uri))&&
-                (value.dependency.isEmpty()||value.stamp.equals(stamps.get(value.dependency))))write(file,source,value);
+                (value.dependency.isEmpty()||value.stamp.equals(stamps.get(value.dependency)))){
+                record(verified,uri,source,value.dependency,value.stamp);
+                write(file,source,value);
+            }
             return value.image;
         }
+    }
+    private static void record(Map<String,String> verified,String uri,String source,String dependency,String version){
+        if(verified==null)return;
+        verified.put(uri,source);
+        if(!dependency.isEmpty())verified.put(dependency,version);
     }
     private void write(File file,String source,Value value){
         File temporary=null;

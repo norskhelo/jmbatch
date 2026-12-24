@@ -43,7 +43,7 @@ final class ChapterMerge {
                 library.byUri(base.uri);
                 String baseName=nameOf(context,base);
                 JSONObject journal=new JSONObject().put("base",base.json()).put("name",baseName).put("staged",stagedName)
-                    .put("baseStamp",baseStamp).put("backup",token+".original"+suffix).put("count",count).put("key",task.key)
+                    .put("baseStamp",baseStamp).put("backup",token+".original"+suffix).put("count",count).put("pages",output.pages.size()).put("key",task.key)
                     .put("history",new JSONObject(context.getSharedPreferences("reader-history",Context.MODE_PRIVATE).getString(base.uri,"{}")));
                 if(base.format.equals("images"))journal.put("album",output.metadata(base));
                 check.run();
@@ -137,7 +137,7 @@ final class ChapterMerge {
                 throw new IOException("阅读记录保存失败，合并待恢复");
             LibraryStore library=LibraryStore.get(c);
             synchronized(library){
-                library.finishMerge(base,extra,result,j.getInt("count"));
+                library.finishMerge(base,extra,result,j.getInt("count"),j.optInt("pages",-1));
                 for(Store.Task t:store.tasks){
                     if(t.resultUri.equals(base.uri)||(extra!=null&&t.resultUri.equals(extra.uri))){
                         t.resultUri=result;t.title=base.title;

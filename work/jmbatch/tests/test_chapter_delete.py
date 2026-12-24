@@ -74,6 +74,7 @@ class ChapterDeletionTests(unittest.TestCase):
         self.engine.tasks[0].selected_chapters=[dict(id=str(i),number=i,title=str(i)) for i in (1,2,3)]
         self.engine.library.sync(self.engine.tasks)
         self.assertEqual(Library(self.home).entries[new_key]['chapter_count'],2)
+        self.assertEqual(Library(self.home).entries[new_key]['page_count'],4)
         target = Path(self.engine.library.entries[new_key]["path"])
         self.assertFalse(source.exists())
         self.assertEqual((target / "0002/00001.jpg").read_bytes(), self.payloads["0003/00001.jpg"])
@@ -83,6 +84,7 @@ class ChapterDeletionTests(unittest.TestCase):
         self.assertEqual(len(Library(self.home).entries), 1)
         next_key, _ = self.delete(new_key, [1])
         self.assertEqual(self.engine.library.entries[next_key]['chapter_count'],1)
+        self.assertEqual(self.engine.library.entries[next_key]['page_count'],2)
         last = Path(self.engine.library.entries[next_key]["path"])
         self.assertEqual(sorted(p.name for p in last.iterdir()), ["00001.jpg", "00002.jpg"])
         album_index(last).unlink()
@@ -106,6 +108,7 @@ class ChapterDeletionTests(unittest.TestCase):
             self.assertEqual(archive.read("notes.txt"), b"keep metadata")
         with_source = ReaderSource(self.engine.library.entries[new_key]["path"])
         self.assertEqual([p["chapter"] for p in with_source.pages], [1, 1])
+        self.assertEqual(self.engine.library.entries[new_key]['page_count'],2)
         with_source.close()
         self.assertFalse(source.exists())
 

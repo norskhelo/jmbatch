@@ -41,7 +41,8 @@ public class LibrarySortRuntimeTest {
     LibraryStore.Entry book(String title,boolean favorite,int chapters,String folder)throws Exception {
         File dir=new File(AlbumStorage.root(context),"JM123-"+UUID.randomUUID()+"-12345678");assertTrue(dir.mkdirs());
         for(int i=1;i<=chapters;i++) {
-            File page=new File(dir,String.format("%04d/00001.jpg",i));assertTrue(page.getParentFile().mkdirs());
+            File page=new File(dir,AlbumRules.imageName(i,1,chapters));
+            java.nio.file.Files.createDirectories(page.getParentFile().toPath());
             java.nio.file.Files.write(page.toPath(),new byte[]{1,2,3});
         }
         assertTrue(dir.setLastModified(1_700_000_000_000L+chapters*10_000));
@@ -129,7 +130,7 @@ public class LibrarySortRuntimeTest {
         book("安白",false,1,"");book("安阿",false,1,"");
         book("白安",true,1,"");book("安阿",true,1,"");library.importFound(comics);
         List<LibraryStore.Entry> source=library.browse("",false,"");
-        for(String mode:new String[]{"name","size","time","chapters"})
+        for(String mode:new String[]{"name","pages","time","chapters"})
             assertEquals(mode,Arrays.asList("安阿","白安","安阿","白安","安阿","安白"),titles(LibrarySort.sorted(context,source,mode)));
     }
     @Test public void allModesSortEveryGroupAndAllFolderMembers()throws Exception {
@@ -139,14 +140,12 @@ public class LibrarySortRuntimeTest {
         for(int i=0;i<5;i++)book("member a "+i,false,i==4?3:1,a);
         book("member z",true,2,z);
         library.importFound(comics);
-        assertTrue(library.fillChapterCounts(library.list("",false)));
-        assertTrue(library.fillSizes(library.list("",false)));
+        assertTrue(library.fillBookCounts(library.list("",false)));
         List<LibraryStore.Entry> source=library.browse("",false,"");
         assertEquals(Arrays.asList("A folder","Empty","Z folder","C favorite","D favorite","A ordinary","B ordinary"),titles(LibrarySort.sorted(context,source,"name")));
-        for(String mode:new String[]{"size","time","chapters"}) {
-            List<String> expected=Arrays.asList("A folder","Z folder","Empty","C favorite","D favorite","A ordinary","B ordinary");
-            assertEquals(mode,Arrays.asList("Empty","Z folder","A folder","D favorite","C favorite","B ordinary","A ordinary"),titles(LibrarySort.sorted(context,source,mode)));
-            assertEquals(mode,expected,titles(LibrarySort.sorted(context,source,mode,true)));
+        for(String mode:new String[]{"pages","time","chapters"}) {
+            assertEquals(mode,Arrays.asList("A folder","Z folder","Empty","C favorite","D favorite","A ordinary","B ordinary"),titles(LibrarySort.sorted(context,source,mode)));
+            assertEquals(mode,Arrays.asList("Empty","Z folder","A folder","D favorite","C favorite","B ordinary","A ordinary"),titles(LibrarySort.sorted(context,source,mode,true)));
         }
         assertEquals(Arrays.asList("member z"),titles(LibrarySort.sorted(context,library.browse("",false,z),"chapters")));
         assertEquals(7,source.size());
@@ -181,7 +180,7 @@ public class LibrarySortRuntimeTest {
         Store store=Store.get(context);List<Store.Task> tasks=new ArrayList<>();
         for(String format:new String[]{"images","zip","pdf"}){
             Store.Settings settings=new Store.Settings();settings.format=format;
-            Store.Task task=new Store.Task("123",settings);task.status="done";task.title=format;
+            Store.Task task=new Store.Task("123",settings);task.status="done";task.title=format;task.total=28;
             task.resultUri=ExportProvider.uri(context,new File(AlbumStorage.root(context),"JM123-missing-12345678."+format)).toString();
             task.selectedChapters=Arrays.asList(new ChapterRules.Chapter("101",1,"one"),new ChapterRules.Chapter("109",9,"nine"));tasks.add(task);
         }
@@ -190,22 +189,51 @@ public class LibrarySortRuntimeTest {
         Field instance=LibraryStore.class.getDeclaredField("instance");instance.setAccessible(true);instance.set(null,null);
         library=LibraryStore.get(context);library.sync(Collections.emptyList());
         assertEquals(3,library.list("",false).size());
-        for(LibraryStore.Entry entry:library.list("",false)){assertEquals(2,entry.chapterCount);assertTrue(entry.favorite);assertEquals(folder,entry.collection);}
-        assertFalse(library.fillChapterCounts(library.list("",false)));
+        for(LibraryStore.Entry entry:library.list("",false)){assertEquals(2,entry.chapterCount);assertEquals(28,entry.pageCount);assertTrue(entry.favorite);assertEquals(folder,entry.collection);}
+        assertFalse(library.fillBookCounts(library.list("",false)));
         assertEquals(Arrays.asList("images","pdf","zip"),titles(LibrarySort.sorted(context,library.browse("",false,folder),"chapters")));
     }
 
     @Test public void oldMetadataIsSavedOnceAndSortingDoesNotReadFiles()throws Exception {
         LibraryStore.Entry one=book("Z one",false,1,""),many=book("A many",false,3,"");library.importFound(comics);
-        assertTrue(library.fillChapterCounts(library.list("",false)));
+        assertTrue(library.fillBookCounts(library.list("",false)));
         for(LibraryStore.Entry entry:comics){File file=AlbumStorage.local(context,android.net.Uri.parse(entry.uri));assertTrue(file.renameTo(new File(file.getParentFile(),file.getName()+"-moved")));}
         Field instance=LibraryStore.class.getDeclaredField("instance");instance.setAccessible(true);instance.set(null,null);library=LibraryStore.get(context);
-        assertFalse(library.fillChapterCounts(library.list("",false)));
-        for(int i=0;i<3;i++)assertEquals(Arrays.asList("Z one","A many"),titles(LibrarySort.sorted(context,library.list("",false),"chapters")));
+        assertFalse(library.fillBookCounts(library.list("",false)));
+        for(int i=0;i<3;i++)assertEquals(Arrays.asList("A many","Z one"),titles(LibrarySort.sorted(context,library.list("",false),"chapters")));
     }
 
-    @Test public void chapterAndSizeMenusSortImmediatelyWhileMetadataWorkerIsOccupied()throws Exception {
-        book("Z one",false,1,"");book("A many",false,3,"");library.importFound(comics);library.fillChapterCounts(library.list("",false));
+    @Test public void metadataMenusStartWithHighestValueAndToggleWithArrows()throws Exception {
+        // A has more pages but fewer bytes and chapters than Z.
+        LibraryStore.Entry one=book("A one",false,1,"");
+        File dir=AlbumStorage.local(context,android.net.Uri.parse(one.uri));
+        for(int i=2;i<=4;i++)java.nio.file.Files.write(new File(dir,AlbumRules.imageName(1,i,1)).toPath(),new byte[]{1});
+        assertTrue(dir.setLastModified(1_700_000_010_000L));
+        book("Z many",false,3,"");library.importFound(comics);
+        controller=Robolectric.buildActivity(Activity.class);Activity activity=controller.get();activity.setTheme(android.R.style.Theme_Material_Light_NoActionBar);controller.setup();
+        screen=new LibraryScreen(activity,Store.get(activity));screen.show();settle();
+        Button sort=(Button)field(screen,"sortButton");
+        String[] labels={"时间","总页数","章节数"};
+        for(int i=0;i<labels.length;i++){
+            sort.performClick();
+            PopupMenu popup=ShadowPopupMenu.getLatestPopupMenu();
+            assertEquals(labels[i],popup.getMenu().getItem(i+1).getTitle().toString());
+            for(boolean reverse:new boolean[]{false,true}){
+                shadowOf(popup).getOnMenuItemClickListener().onMenuItemClick(popup.getMenu().getItem(i+1));
+                popup.dismiss();settle();
+                @SuppressWarnings("unchecked") List<LibraryStore.Entry> entries=(List<LibraryStore.Entry>)field(screen,"entries");
+                boolean oneFirst=labels[i].equals("总页数")!=reverse;
+                assertEquals(labels[i],oneFirst?Arrays.asList("A one","Z many"):Arrays.asList("Z many","A one"),titles(entries));
+                sort.performClick();
+                popup=ShadowPopupMenu.getLatestPopupMenu();
+                assertEquals(labels[i]+(reverse?"  ↓":"  ↑"),popup.getMenu().getItem(i+1).getTitle().toString());
+            }
+            popup.dismiss();
+        }
+    }
+
+    @Test public void chapterAndPageMenusSortImmediatelyWhileMetadataWorkerIsOccupied()throws Exception {
+        book("A one",false,1,"");book("Z many",false,3,"");library.importFound(comics);library.fillBookCounts(library.list("",false));
         controller=Robolectric.buildActivity(Activity.class);Activity activity=controller.get();activity.setTheme(android.R.style.Theme_Material_Light_NoActionBar);controller.setup();
         screen=new LibraryScreen(activity,Store.get(activity));screen.show();settle();
         CountDownLatch entered=new CountDownLatch(1),release=new CountDownLatch(1);
@@ -217,62 +245,89 @@ public class LibrarySortRuntimeTest {
                 shadowOf(popup).getOnMenuItemClickListener().onMenuItemClick(popup.getMenu().getItem(choice));popup.dismiss();
                 assertFalse((Boolean)field(screen,"loading"));
                 @SuppressWarnings("unchecked") List<LibraryStore.Entry> entries=(List<LibraryStore.Entry>)field(screen,"entries");
-                assertEquals(Arrays.asList("Z one","A many"),titles(entries));
+                assertEquals(Arrays.asList("Z many","A one"),titles(entries));
             }
         }finally{release.countDown();}
     }
 
-    @Test public void sizeCacheSurvivesFavoriteMoveSyncAndRestartWithoutReadingFiles()throws Exception {
+    @Test public void pageCacheSurvivesFavoriteMoveSyncAndRestartWithoutReadingFiles()throws Exception {
         book("A small",false,1,"");book("Z large",false,3,"");library.importFound(comics);
-        assertTrue(library.fillSizes(library.list("",false)));
-        // Filling the chapter cache later must retain already cached sizes.
-        assertTrue(library.fillChapterCounts(library.list("",false)));
+        assertTrue(library.fillBookCounts(library.list("",false)));
         String folder=library.createCollection("saved");library.moveToCollection(library.list("",false),folder);
         library.setFavorites(library.list("",false),true);library.favorite(library.list("",false).get(0));library.setFavorites(library.list("",false),true);
         Store.Task renamed=new Store.Task("A small",new Store.Settings());renamed.status="done";renamed.title="B small";renamed.resultUri=comics.get(0).uri;library.sync(Collections.singletonList(renamed));
         for(LibraryStore.Entry entry:comics){File file=AlbumStorage.local(context,android.net.Uri.parse(entry.uri));assertTrue(file.renameTo(new File(file.getParentFile(),file.getName()+"-moved")));}
         Field instance=LibraryStore.class.getDeclaredField("instance");instance.setAccessible(true);instance.set(null,null);library=LibraryStore.get(context);
-        assertFalse(library.fillSizes(library.list("",false)));
-        for(LibraryStore.Entry entry:library.list("",false)){assertTrue(entry.favorite);assertEquals(folder,entry.collection);assertEquals(entry.title.equals("Z large")?9:3,entry.sizeBytes);}
-        for(int i=0;i<3;i++)assertEquals(Arrays.asList("B small","Z large"),titles(LibrarySort.sorted(context,library.browse("",false,folder),"size")));
+        assertFalse(library.fillBookCounts(library.list("",false)));
+        for(LibraryStore.Entry entry:library.list("",false)){assertTrue(entry.favorite);assertEquals(folder,entry.collection);assertEquals(entry.title.equals("Z large")?3:1,entry.pageCount);}
+        for(int i=0;i<3;i++)assertEquals(Arrays.asList("Z large","B small"),titles(LibrarySort.sorted(context,library.browse("",false,folder),"pages")));
     }
 
-    @Test public void sizeCacheMigratesLegacyRecordsAndRetriesMissingFiles()throws Exception {
-        File root=AlbumStorage.root(context);root.mkdirs();File missing=new File(root,"JM123-size.zip");
-        LibraryStore.Entry item=new LibraryStore.Entry("123","cached",ExportProvider.uri(context,missing).toString(),"","","zip",false,"",1);
-        org.json.JSONObject legacy=item.json();legacy.remove("sizeBytes");assertEquals(-1,new LibraryStore.Entry(legacy).sizeBytes);
+    @Test public void imageScanCountsPagesAcrossAllChapters()throws Exception {
+        LibraryStore.Entry book=book("scan",false,2,"");
+        File dir=AlbumStorage.local(context,android.net.Uri.parse(book.uri));
+        java.nio.file.Files.write(new File(dir,"0002/00002.jpg").toPath(),new byte[]{1,2});
+        LibraryScanner.Result result=LibraryScanner.scan(context,"","local",new android.os.CancellationSignal());
+        for(LibraryStore.Entry entry:result.entries)if(entry.uri.equals(book.uri)){
+            assertEquals(2,entry.chapterCount);assertEquals(3,entry.pageCount);return;
+        }
+        fail("Image folder missing from scan");
+    }
+
+    private static void writeZip(File file)throws Exception {
+        java.nio.file.Files.createDirectories(file.getParentFile().toPath());
+        try(java.util.zip.ZipOutputStream out=new java.util.zip.ZipOutputStream(new FileOutputStream(file))){
+            for(String name:new String[]{"0001/00001.jpg","0002/00001.jpg","0002/00002.jpg","notes.txt"}){
+                out.putNextEntry(new java.util.zip.ZipEntry(name));out.write(1);out.closeEntry();
+            }
+        }
+    }
+
+    @Test public void pageCacheIgnoresLegacyBytesAndRetriesMissingFiles()throws Exception {
+        File file=new File(AlbumStorage.root(context),"JM123-pages.zip");
+        LibraryStore.Entry item=new LibraryStore.Entry("123","cached",ExportProvider.uri(context,file).toString(),"","","zip",false,"",2);
+        org.json.JSONObject legacy=item.json();legacy.remove("pageCount");legacy.put("sizeBytes",999999);
         library.importFound(Collections.singletonList(new LibraryStore.Entry(legacy)));
-        assertFalse(library.fillSizes(library.list("",false)));assertEquals(-1,library.list("",false).get(0).sizeBytes);
-        assertTrue(missing.createNewFile());assertTrue(library.fillSizes(library.list("",false)));assertEquals(0,library.list("",false).get(0).sizeBytes);
+        assertFalse(library.fillBookCounts(library.list("",false)));
+        assertEquals(-1,library.byUri(item.uri).pageCount);
+        writeZip(file);
+        assertTrue(library.fillBookCounts(library.list("",false)));
+        assertEquals(3,library.byUri(item.uri).pageCount);
+        assertEquals(2,library.byUri(item.uri).chapterCount);
     }
 
-    public static class SizeProvider extends android.content.ContentProvider {
-        int queries;Long bytes;CountDownLatch entered,release;
+    public static class PageProvider extends android.content.ContentProvider {
+        volatile int queries;File file;CountDownLatch entered,release;
         @Override public boolean onCreate(){return true;}
         @Override public android.database.Cursor query(android.net.Uri uri,String[] columns,String selection,String[] args,String order){
-            queries++;if(entered!=null){entered.countDown();try{release.await(5,TimeUnit.SECONDS);}catch(InterruptedException e){Thread.currentThread().interrupt();}}
-            android.database.MatrixCursor cursor=new android.database.MatrixCursor(columns);cursor.addRow(new Object[]{bytes});return cursor;
+            queries++;entered.countDown();try{release.await(5,TimeUnit.SECONDS);}catch(InterruptedException e){Thread.currentThread().interrupt();}
+            android.database.MatrixCursor cursor=new android.database.MatrixCursor(columns);
+            cursor.addRow(new Object[]{"book.zip","application/zip"});return cursor;
+        }
+        @Override public android.os.ParcelFileDescriptor openFile(android.net.Uri uri,String mode)throws FileNotFoundException {
+            return android.os.ParcelFileDescriptor.open(file,android.os.ParcelFileDescriptor.MODE_READ_ONLY);
         }
         @Override public String getType(android.net.Uri uri){return "application/zip";}
         @Override public android.net.Uri insert(android.net.Uri uri,android.content.ContentValues values){throw new UnsupportedOperationException();}
         @Override public int delete(android.net.Uri uri,String s,String[] args){throw new UnsupportedOperationException();}
         @Override public int update(android.net.Uri uri,android.content.ContentValues v,String s,String[] args){throw new UnsupportedOperationException();}
     }
-    @Test public void providerSizeIsPrefetchedWithoutBlockingCachedSortOrCachingUnknownAsZero()throws Exception {
-        SizeProvider provider=new SizeProvider();android.content.pm.ProviderInfo info=new android.content.pm.ProviderInfo();info.authority="sizes.test";provider.attachInfo(context,info);
+    @Test public void providerPagesArePrefetchedWithoutBlockingCachedSort()throws Exception {
+        PageProvider provider=new PageProvider();android.content.pm.ProviderInfo info=new android.content.pm.ProviderInfo();info.authority="pages.test";provider.attachInfo(context,info);
         org.robolectric.shadows.ShadowContentResolver.registerProviderInternal(info.authority,provider);
-        library.importFound(Collections.singletonList(new LibraryStore.Entry("123","remote","content://sizes.test/book.zip","","","zip",false,"",1)));
-        List<LibraryStore.Entry> pending=library.list("",false);LibrarySort.sorted(context,pending,"size");assertEquals(0,provider.queries);
-        assertFalse(library.fillSizes(pending));assertEquals(-1,library.list("",false).get(0).sizeBytes);
-        provider.bytes=12345L;provider.entered=new CountDownLatch(1);provider.release=new CountDownLatch(1);
+        provider.file=new File(context.getCacheDir(),"book.zip");writeZip(provider.file);
+        provider.entered=new CountDownLatch(1);provider.release=new CountDownLatch(1);
+        String tree="content://pages.test/tree/root";
+        library.importFound(Collections.singletonList(new LibraryStore.Entry("123","remote",tree+"/document/root%2Fbook.zip",tree,"","zip",false)));
+        List<LibraryStore.Entry> pending=library.list("",false);LibrarySort.sorted(context,pending,"pages");assertEquals(0,provider.queries);
         ExecutorService io=Executors.newFixedThreadPool(2);
         try{
-            Future<Boolean> fill=io.submit(()->library.fillSizes(pending));assertTrue(provider.entered.await(5,TimeUnit.SECONDS));
-            assertEquals(1,io.submit(()->LibrarySort.sorted(context,library.list("",false),"size")).get(2,TimeUnit.SECONDS).size());
+            Future<Boolean> fill=io.submit(()->library.fillBookCounts(pending));assertTrue(provider.entered.await(5,TimeUnit.SECONDS));
+            assertEquals(1,io.submit(()->LibrarySort.sorted(context,library.list("",false),"pages")).get(2,TimeUnit.SECONDS).size());
             provider.release.countDown();assertTrue(fill.get(5,TimeUnit.SECONDS));
         }finally{provider.release.countDown();io.shutdownNow();}
-        int reads=provider.queries;provider.bytes=null;
-        for(int i=0;i<4;i++)assertEquals(12345,LibrarySort.sorted(context,library.list("",false),"size").get(0).sizeBytes);
-        assertFalse(library.fillSizes(library.list("",false)));assertEquals(reads,provider.queries);
+        int reads=provider.queries;
+        for(int i=0;i<4;i++)assertEquals(3,LibrarySort.sorted(context,library.list("",false),"pages").get(0).pageCount);
+        assertFalse(library.fillBookCounts(library.list("",false)));assertEquals(reads,provider.queries);
     }
 }

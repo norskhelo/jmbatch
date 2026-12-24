@@ -29,10 +29,11 @@ class CoverCache:
         self.root = Path(home) / "covers"
 
     def file(self, path, fmt):
-        key = fmt + "\n" + os.path.normcase(os.path.abspath(path))
+        identity = path if fmt == "collection" else os.path.normcase(os.path.abspath(path))
+        key = fmt + "\n" + identity
         return self.root / (hashlib.sha256(key.encode("utf-8")).hexdigest() + ".cover")
 
-    def _read(self, target, version, *, snapshot=False):
+    def _read(self, target, version, *, snapshot=False, collect=None):
         try:
             if target.stat().st_size > MAX_ENTRY:
                 return None
@@ -47,6 +48,8 @@ class CoverCache:
                         return None
                     result = image.convert("RGB").copy()
             target.touch()  # Least recently used, including across application restarts.
+            if collect is not None:
+                collect.extend(metadata["dependencies"])
             return (metadata["source"], result) if snapshot else result
         except (OSError, ValueError, KeyError, TypeError):
             return None
@@ -90,14 +93,46 @@ class CoverCache:
                 except OSError:
                     pass
 
-    def load(self, path, fmt, *, first_page=None, relative=None):
+    def load_collection(self, key, children):
+        """Cache the finished mosaic, including the first-page dependencies of each book."""
+        from collection_covers import load_collection_cover
+        target = self.file(key, "collection")
+        members = [[str(path), fmt] for path, fmt in children[:4]]
+        cached = self._read(target, members)
+        if cached is not None:
+            return cached
+        dependencies = []
+        complete = True
+
+        def member(path, fmt):
+            nonlocal complete
+            image = self.load(path, fmt, collect=dependencies)
+            if image is None:
+                complete = False
+            return image
+
+        # Don't hold the collection's lock when acquiring individual book locks.
+        preview = load_collection_cover(members, member)
+        if complete and members:
+            try:
+                if all(stamp(p) == s for p, s in dependencies):
+                    self._write(target, members, dependencies, preview)
+            except OSError:
+                pass
+        return preview
+
+    def load(self, path, fmt, *, first_page=None, relative=None, collect=None):
         """Seed from a committed download page, or lazily extract an existing comic."""
         try:
+            if fmt == "collection":
+                return self.load_collection(*path)
             path = Path(path)
             target = self.file(path, fmt)
             with _locks[int(target.stem[:2], 16) % len(_locks)]:
                 version = stamp(path)
-                cached = self._read(target, version)
+                if collect is not None:
+                    collect.append((str(path), version))
+                cached = self._read(target, version, collect=collect)
                 if cached is not None:
                     return cached
                 dependencies = []
@@ -116,6 +151,8 @@ class CoverCache:
                     if manifest.exists():
                         dependencies.append((str(manifest), stamp(manifest)))
                 image = load_cover(first_page, "image") if first_page is not None else load_cover(source, source_format)
+                if collect is not None:
+                    collect.extend(dependencies)
                 if image is not None and stamp(path) == version and all(stamp(p) == s for p, s in dependencies):
                     self._write(target, version, dependencies, image)
                 return image

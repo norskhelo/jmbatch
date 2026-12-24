@@ -49,14 +49,14 @@ final class ChapterPicker {
         LinearLayout detail=new LinearLayout(activity);
         detail.setGravity(Gravity.CENTER_VERTICAL);
         TextView name=Ui.text(activity,"JM"+task.id+" · "+task.title,14);
-        name.setTextColor(0xff596775);
+        name.setTextColor(Ui.SECONDARY_TEXT);
         name.setSingleLine(true);
         name.setEllipsize(TextUtils.TruncateAt.END);
         name.setPadding(0,0,Ui.dp(activity,8),0);
         detail.addView(name,new LinearLayout.LayoutParams(0,-2,1));
         counter=Ui.text(activity,"",12);
         counter.setBackground(Ui.shape(activity,0xffeff3f8,15,false));
-        counter.setTextColor(0xff38485c);
+        counter.setTextColor(Ui.EMPHASIS);
         int x=Ui.dp(activity,9),y=Ui.dp(activity,3);
         counter.setPadding(x,y,x,y);
         detail.addView(counter);

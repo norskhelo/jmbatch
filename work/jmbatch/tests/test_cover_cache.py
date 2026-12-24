@@ -86,6 +86,53 @@ class PersistentCoverTests(unittest.TestCase):
         self.write_zip()
         self.assertIsNotNone(cache.load(self.archive, "zip"))
 
+    def test_collection_reuses_one_preview_and_validates_its_order_and_first_pages(self):
+        cache = CoverCache(self.home)
+        folder = self.root / "JM123456-Test-a1b2c3d4"
+        first = folder / "0001/00001.jpg"
+        first.parent.mkdir(parents=True)
+        Image.new("RGB", (240, 320), "blue").save(first)
+        later = folder / "0002/00001.jpg"
+        later.parent.mkdir()
+        later.write_bytes(first.read_bytes())
+        key = "collection:123"
+        items = [(self.archive, "zip"), (folder, "images")]
+        self.assertIsNotNone(cache.load(folder, "images"))  # Inherit a cached first-page dependency.
+        image = cache.load((key, items), "collection")
+        self.assertEqual(image.getpixel((5, 48)), (255, 0, 0))
+        self.assertGreater(image.getpixel((65, 48))[2], 240)
+        for path, fmt in items:
+            cache.forget(path, fmt)
+        with patch("collection_covers.load_collection_cover", side_effect=AssertionError("recomposed")):
+            hit = CoverCache(self.home).load_collection(key, items)
+            self.assertEqual(hit.tobytes(), image.tobytes())
+        root_time = folder.stat().st_mtime_ns
+        old = first.stat().st_mtime_ns
+        Image.new("RGB", (240, 320), "lime").save(first)
+        os.utime(first, ns=(old+1000000000, old+1000000000))
+        self.assertEqual(root_time, folder.stat().st_mtime_ns)
+        self.assertGreater(cache.load_collection(key, items).getpixel((65, 48))[1], 240)
+        items.reverse()
+        self.assertGreater(cache.load_collection(key, items).getpixel((5, 48))[1], 240)
+        target = cache.file(key, "collection")
+        target.write_bytes(b"broken")
+        self.assertGreater(cache.load_collection(key, items).getpixel((5, 48))[1], 240)
+        self.assertGreater(target.stat().st_size, 6)
+        first.unlink()
+        self.assertEqual(cache.load_collection(key, items).getpixel((5, 48)), (255, 0, 0))
+        self.assertNotEqual(cache.load_collection(key, []).getpixel((5, 48)), (255, 0, 0))
+
+    def test_partial_collection_is_not_saved_and_recovered_book_is_retried(self):
+        cache = CoverCache(self.home)
+        key = "collection:456"
+        second = self.root / "other.png"
+        items = [(self.archive, "zip"), (second, "image")]
+        self.assertEqual(cache.load_collection(key, items).getpixel((65, 48)), (255, 0, 0))
+        self.assertFalse(cache.file(key, "collection").exists())
+        Image.new("RGB", (240, 320), "blue").save(second)
+        self.assertEqual(cache.load_collection(key, items).getpixel((65, 48)), (0, 0, 255))
+        self.assertTrue(cache.file(key, "collection").is_file())
+
     def test_unwritable_cache_still_returns_preview(self):
         self.home.write_bytes(b"not a directory")
         self.assertIsNotNone(CoverCache(self.home).load(self.archive, "zip"))

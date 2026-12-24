@@ -1,4 +1,7 @@
 """Category priority, per-category sorting and per-field direction changes."""
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import Mock, patch
@@ -37,16 +40,48 @@ class LibrarySortTest(TestCase):
         self.view.sort_facts['member-z'] = 6
         for key,item in self.view.library.entries.items():
             item['chapter_count']=self.view.sort_facts[key]
-        for mode in ('time', 'size', 'chapters'):
+            item['page_count']=self.view.sort_facts[key]*10
+        for mode in ('time', 'pages', 'chapters'):
             with self.subTest(mode=mode):
                 self.view.sort_mode = mode
                 self.view.sort_descending = False
-                self.assertEqual(self.keys(), ['folder-z', 'folder-a', 'fav-z', 'fav-c', 'normal-b', 'normal-a'])
-                self.view.sort_descending = True
                 self.assertEqual(self.keys(), ['folder-a', 'folder-z', 'fav-c', 'fav-z', 'normal-a', 'normal-b'])
+                self.view.sort_descending = True
+                self.assertEqual(self.keys(), ['folder-z', 'folder-a', 'fav-z', 'fav-c', 'normal-b', 'normal-a'])
+
+    def test_metadata_menu_defaults_to_highest_value_and_toggles(self):
+        self.view.window = Mock()
+        self.view.sort_button = Mock()
+        self.view.sort_button.winfo_rooty.return_value = 10
+        self.view.sort_button.winfo_height.return_value = 20
+        self.view.busy = False
+        self.view.render = Mock()
+        self.view.run = lambda load, done: done(load())
+        with TemporaryDirectory() as directory, patch('ui_library.tk.Menu') as factory:
+            self.items = []
+            for key, time, pages, chapters in [('A', 1, 20, 3), ('B', 3, 10, 2), ('C', 2, 30, 1)]:
+                path = Path(directory) / key
+                path.write_bytes(bytes(40 - pages))
+                os.utime(path, (1700000000, 1700000000 + time * 10))
+                self.items.append((key, dict(title=key, path=str(path), page_count=pages, chapter_count=chapters)))
+            self.view.library.entries = dict(self.items)
+
+            def menu():
+                factory.return_value.add_command.reset_mock()
+                sort_menu(self.view)
+                return {c.kwargs['label']: c.kwargs['command']
+                        for c in factory.return_value.add_command.call_args_list}
+
+            for label, expected in [('时间', 'BCA'), ('总页数', 'CAB'), ('章节数', 'ABC')]:
+                with self.subTest(label=label):
+                    menu()[label]()
+                    self.assertEqual(self.keys(), list(expected))
+                    menu()[label + '  ↑']()
+                    self.assertEqual(self.keys(), list(reversed(expected)))
+                    self.assertIn(label + '  ↓', menu())
 
     def test_empty_and_equal_values_use_name_within_each_group(self):
-        self.view.sort_mode = 'size'
+        self.view.sort_mode = 'pages'
         self.assertEqual(self.keys(), ['folder-a', 'folder-z', 'fav-c', 'fav-z', 'normal-a', 'normal-b'])
         self.items = [pair for pair in self.items if pair[0].startswith('fav')]
         self.assertEqual(self.keys(), ['fav-c', 'fav-z'])
@@ -81,7 +116,7 @@ class LibrarySortTest(TestCase):
             self.assertEqual(self.keys(), ['10', '2', 'invalid'])
             sort_menu(self.view)
             labels = [c.kwargs['label'] for c in factory.return_value.add_command.call_args_list[-5:]]
-            self.assertEqual(labels, ['名称', '时间', '大小', '章节数', '序号  ↓'])
+            self.assertEqual(labels, ['名称', '时间', '总页数', '章节数', '序号  ↓'])
             factory.return_value.add_command.call_args_list[-5].kwargs['command']()
             self.assertFalse(self.view.sort_descending)
             self.assertEqual(self.view.sort_mode,'name')
@@ -93,7 +128,7 @@ class LibrarySortTest(TestCase):
                       for i, (group, title) in enumerate([
                           (2, '安白'), (1, '白安'), (0, '白安'),
                           (2, '安阿'), (1, '安阿'), (0, '安阿')])]
-        for mode in ('name', 'size', 'time', 'chapters'):
+        for mode in ('name', 'pages', 'time', 'chapters'):
             with self.subTest(mode=mode):
                 self.view.sort_mode = mode
                 self.view.library.entries = {}
@@ -115,15 +150,16 @@ class LibrarySortTest(TestCase):
             self.assertEqual(first, ['folder-z', 'folder-a', 'fav-z', 'fav-c', 'normal-b', 'normal-a'])
             self.assertEqual(self.keys(), ['folder-a', 'folder-z', 'fav-c', 'fav-z', 'normal-a', 'normal-b'])
 
-    def test_chapter_menu_uses_persisted_counts_without_background_loading(self):
+    def test_page_and_chapter_menus_use_persisted_counts_without_background_loading(self):
         self.view.window=Mock();self.view.sort_button=Mock();self.view.busy=False
         self.view.sort_button.winfo_rooty.return_value=10
         self.view.sort_button.winfo_height.return_value=20
         self.view.render=Mock();self.view.run=Mock()
         with patch('ui_library.tk.Menu') as factory, patch('reader.ReaderSource',side_effect=AssertionError('sort opened a comic')):
             sort_menu(self.view)
-            choose=factory.return_value.add_command.call_args_list[3].kwargs['command']
-            for _ in range(3):choose()
+            for index in (2,3):
+                choose=factory.return_value.add_command.call_args_list[index].kwargs['command']
+                for _ in range(3):choose()
         self.assertEqual(self.view.sort_mode,'chapters')
         self.view.run.assert_not_called()
-        self.assertEqual(self.view.render.call_count,3)
+        self.assertEqual(self.view.render.call_count,6)

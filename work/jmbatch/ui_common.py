@@ -4,7 +4,9 @@ import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import ttk
 
-BG, INK, MUTED, LINE, ACCENT, BLUE = '#f5f5f7', '#1d1f26', '#747780', '#dadce1', '#73757c', '#3363bd'
+BG, INK, MUTED, LINE, ACCENT = '#f5f5f7', '#1d1f26', '#747780', '#dadce1', '#73757c'
+EMPHASIS, SECONDARY_TEXT = '#555555', '#666666'
+INACTIVE_PROGRESS, PROGRESS_TRACK = '#999999', '#e5e5e5'
 
 
 CONTROL_FONT = ('Microsoft YaHei UI', 12)
@@ -44,6 +46,10 @@ def install_styles(root):
     style.configure('Page.TLabel', background=BG)
     style.configure('TLabel',font=('Microsoft YaHei UI',12))
     style.configure('TSeparator',background=LINE)
+    style.configure('Horizontal.TProgressbar', background=EMPHASIS, lightcolor=EMPHASIS,
+                    darkcolor=EMPHASIS, troughcolor=PROGRESS_TRACK, bordercolor=PROGRESS_TRACK,
+                    borderwidth=0, thickness=9)
+    style.configure('Update.Horizontal.TProgressbar', thickness=8)
     style.configure('Vertical.TScrollbar',arrowsize=0,width=8,background='#b6b8bf',troughcolor=BG,borderwidth=0)
     style.layout('Vertical.TScrollbar',[('Vertical.Scrollbar.trough',{'sticky':'ns','children':[('Vertical.Scrollbar.thumb',{'expand':1,'sticky':'nswe'})]})])
     for name in ('TRadiobutton', 'TCheckbutton'):
@@ -259,6 +265,9 @@ def icon_button(parent, kind, text='', command=None, font=BUTTON_FONT, icon_rati
     if kind=='trash':
         d.line((18,24,22,62,53,62,57,24),fill=c,width=5);d.line((12,20,62,20),fill=c,width=5);d.line((28,20,28,11,46,11,46,20),fill=c,width=5)
         d.line((31,31,31,53),fill=c,width=4);d.line((43,31,43,53),fill=c,width=4)
+    elif kind=='refresh':
+        d.arc((10,10,62,62),start=4,end=320,fill=c,width=5)
+        d.line((56,6,56,22,40,22),fill=c,width=5)
     elif kind=='folder':
         d.line((8,59,8,18,29,18,35,26,64,26,64,59,8,59),fill=c,width=4);d.line((36,33,36,51),fill=c,width=4);d.line((27,42,45,42),fill=c,width=4)
     elif kind=='share':

@@ -1,7 +1,6 @@
 package app.jmbatch.android;
 
 import android.app.Activity;
-import android.content.res.ColorStateList;
 import android.os.CancellationSignal;
 import android.os.OperationCanceledException;
 import android.view.Gravity;
@@ -13,6 +12,7 @@ final class StorageUsageView extends LinearLayout {
     private final TextView detail;
     private final ProgressBar bar;
     private CancellationSignal current;
+    private StorageDetailsView details;
 
     StorageUsageView(Activity activity, Store store, int font) {
         super(activity);
@@ -31,22 +31,30 @@ final class StorageUsageView extends LinearLayout {
         addView(detail);
         bar = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
         bar.setMax(10000);
-        bar.setProgressTintList(ColorStateList.valueOf(Ui.BLUE));
-        bar.setProgressBackgroundTintList(ColorStateList.valueOf(Ui.LINE));
+        Ui.tintProgress(bar,Ui.EMPHASIS);
         bar.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         addView(bar, new LayoutParams(-1, Ui.dp(activity, 12)));
+    }
+
+    void showDetails(StorageDetailsView view) {
+        details = view;
+        if (view != null || current != null) refresh();
     }
 
     void refresh() {
         if (!isAttachedToWindow()) return;
         if (current != null) current.cancel();
         CancellationSignal request = current = new CancellationSignal();
-        detail.setText("正在统计存储占用…");
-        bar.setProgress(0);
+        boolean detailed = details != null;
+        if (detailed) details.loading();
+        if (!detailed) {
+            detail.setText("正在统计存储占用…");
+            bar.setProgress(0);
+        }
         new Thread(() -> {
             StorageUsage usage;
             try {
-                usage = StorageUsage.read(activity.getApplicationContext(), store, request);
+                usage = StorageUsage.read(activity.getApplicationContext(), store, request, detailed);
             } catch (OperationCanceledException cancelled) {
                 return;
             } catch (RuntimeException unavailable) {
@@ -55,8 +63,10 @@ final class StorageUsageView extends LinearLayout {
             final StorageUsage result = usage;
             activity.runOnUiThread(() -> {
                 if (current != request) return;
+                current = null;
                 detail.setText(result == null ? "暂时无法读取存储占用" : result.describe(activity));
-                if (result != null) bar.setProgress((int) Math.round(result.percent() * 100));
+                bar.setProgress(result == null ? 0 : (int) Math.round(result.percent() * 100));
+                if (details != null) details.display(result);
             });
         }, "jm-storage-usage").start();
     }
@@ -69,6 +79,7 @@ final class StorageUsageView extends LinearLayout {
     @Override protected void onDetachedFromWindow() {
         if (current != null) current.cancel();
         current = null;
+        details = null;
         super.onDetachedFromWindow();
     }
 }

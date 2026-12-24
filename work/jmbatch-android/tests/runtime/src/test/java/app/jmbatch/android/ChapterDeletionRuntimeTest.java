@@ -53,16 +53,18 @@ public class ChapterDeletionRuntimeTest {
         return item;
     }
     String delete(LibraryStore.Entry entry,Integer... removed)throws Exception {
-        library.fillSizes(library.list("",false));
+        library.fillBookCounts(library.list("",false));
         return ChapterDeletion.delete(context,store,entry,ChapterDeletion.inspect(context,entry,()->false),new HashSet<>(Arrays.asList(removed)),()->false,t->{});
     }
     void assertUpdated(LibraryStore.Entry old,boolean saf)throws Exception {
         List<LibraryStore.Entry> all=library.list("",false);assertEquals(1,all.size());LibraryStore.Entry next=all.get(0);assertTrue(next.favorite);assertNotEquals(old.uri,next.uri);assertEquals(next.uri,store.tasks.get(0).resultUri);
         assertEquals(4,ChapterDeletion.inspect(context,next,()->false).chapters.size());
         assertEquals(2,next.chapterCount);
-        assertEquals(-1,next.sizeBytes);assertTrue(library.fillSizes(library.list("",false)));assertTrue(library.list("",false).get(0).sizeBytes>0);
+        assertEquals(4,next.pageCount);assertFalse(library.fillBookCounts(library.list("",false)));
+        store.tasks.get(0).total=6;
         store.tasks.get(0).selectedChapters=Arrays.asList(new ChapterRules.Chapter("1",1,"one"),new ChapterRules.Chapter("2",2,"two"),new ChapterRules.Chapter("3",3,"three"));
         library.sync(store.snapshot());assertEquals(2,library.list("",false).get(0).chapterCount);
+        assertEquals(4,library.list("",false).get(0).pageCount);
         JSONObject state=new JSONObject(context.getSharedPreferences("reader-history",0).getString(next.uri,"{}"));assertEquals(2,state.getInt("page"));assertEquals("[0,2,3]",state.getJSONArray("bookmarks").toString());assertEquals("paged",state.getString("mode"));
         assertFalse(root.exists());assertFalse(store.libraryBusy);
     }
@@ -72,11 +74,13 @@ public class ChapterDeletionRuntimeTest {
         assertArrayEquals(new byte[]{3,1,7},Files.readAllBytes(AlbumStorage.local(context,album.images.get(2).uri).toPath()));
         delete(next,1);LibraryStore.Entry last=library.list("",false).get(0);AlbumStorage.forget(context,Uri.parse(last.uri));
         assertEquals(1,last.chapterCount);
+        assertEquals(2,last.pageCount);
         assertEquals(2,AlbumStorage.load(context,Uri.parse(last.uri)).images.size());
         assertEquals("00001.jpg",AlbumStorage.load(context,Uri.parse(last.uri)).images.get(0).file);
     }
     @Test public void zipPreservesRawPagesAndOtherEntries()throws Exception {
         LibraryStore.Entry old=fixture(true,false);delete(old,1,3);LibraryStore.Entry next=library.list("",false).get(0);
+        assertEquals(2,next.pageCount);
         try(ZipFile zip=new ZipFile(AlbumStorage.local(context,Uri.parse(next.uri)))){assertEquals(3,zip.size());assertArrayEquals(new byte[]{2,1,7},read(zip.getInputStream(zip.getEntry("0002/00001.jpg"))));assertArrayEquals(new byte[]{9,8},read(zip.getInputStream(zip.getEntry("notes.txt"))));}
         assertFalse(AlbumStorage.local(context,Uri.parse(old.uri)).exists());
     }

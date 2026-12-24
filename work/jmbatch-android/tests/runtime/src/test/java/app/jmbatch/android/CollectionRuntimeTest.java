@@ -90,8 +90,53 @@ public class CollectionRuntimeTest {
     @Test public void previewsBoundedAndMissingCoversHandled()throws Exception {
         String folder=library.createCollection("待读");library.moveToCollection(comics,folder);
         List<LibraryStore.Entry> previews=library.collectionPreviews().get(folder);assertEquals(4,previews.size());
-        Bitmap bitmap=CollectionCover.load(context,previews);assertNotNull(bitmap);assertEquals(144,bitmap.getWidth());assertEquals(192,bitmap.getHeight());
-        library.moveToCollection(comics,"");assertTrue(library.collectionPreviews().get(folder).isEmpty());assertNotNull(CollectionCover.load(context,Collections.emptyList()));
+        Bitmap bitmap=CollectionCover.load(context,folder,previews);assertNotNull(bitmap);assertEquals(144,bitmap.getWidth());assertEquals(192,bitmap.getHeight());
+        library.moveToCollection(comics,"");assertTrue(library.collectionPreviews().get(folder).isEmpty());assertNotNull(CollectionCover.load(context,folder,Collections.emptyList()));
+    }
+    private File writePage(String number,int color)throws Exception{
+        File file=new File(AlbumStorage.root(context),"JM"+number+"-Sample-12345678/0001/00001.jpg");
+        file.getParentFile().mkdirs();
+        Bitmap image=Bitmap.createBitmap(72,96,Bitmap.Config.ARGB_8888);
+        image.eraseColor(color);
+        try(FileOutputStream out=new FileOutputStream(file)){assertTrue(image.compress(Bitmap.CompressFormat.PNG,100,out));}
+        File later=new File(file.getParentFile().getParentFile(),"0002/00001.jpg");
+        if(later.getParentFile().mkdirs())Files.copy(file.toPath(),later.toPath());
+        return file;
+    }
+    private LibraryStore.Entry album(File page){
+        String address=ExportProvider.uri(context,page.getParentFile().getParentFile()).toString();
+        return new LibraryStore.Entry("123","Sample",address,"","","images",false);
+    }
+    @Test @Config(sdk=35) @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void mosaicReopensWithoutLoadingBooksAndTracksFirstPageAndOrder()throws Exception{
+        String folder=library.createCollection("Covers");
+        File first=writePage("123",0xffff0000),other=writePage("456",0xff0000ff);
+        List<LibraryStore.Entry> members=Arrays.asList(album(first),album(other));
+        CoverDiskCache disk=LibraryCover.cache(context);
+        File cached=disk.file("collection\n"+folder);
+        Bitmap initial=CollectionCover.load(context,folder,members);
+        assertEquals(0xffff0000,initial.getPixel(36,96));
+        assertEquals(0xff0000ff,initial.getPixel(108,96));
+        assertTrue(cached.isFile());
+        // Removing individual thumbnails proves a hit uses just the finished mosaic.
+        for(LibraryStore.Entry entry:members)LibraryCover.forget(context,entry);
+        Bitmap hit=CollectionCover.load(context,folder,members);
+        assertEquals(0xffff0000,hit.getPixel(36,96));
+        for(LibraryStore.Entry entry:members)assertFalse(disk.file("images\n"+entry.uri).exists());
+        long root=first.getParentFile().getParentFile().lastModified(),before=first.lastModified();
+        writePage("123",0xff00ff00);
+        assertTrue(first.setLastModified(before+5000));
+        assertEquals(root,first.getParentFile().getParentFile().lastModified());
+        assertEquals(0xff00ff00,CollectionCover.load(context,folder,members).getPixel(36,96));
+        Collections.reverse(members);
+        assertEquals(0xff0000ff,CollectionCover.load(context,folder,members).getPixel(36,96));
+        Files.write(cached.toPath(),new byte[]{1,2,3});
+        assertEquals(0xff00ff00,CollectionCover.load(context,folder,members).getPixel(108,96));
+        assertTrue(cached.length()>3);
+        assertTrue(first.delete());
+        assertEquals(0xff0000ff,CollectionCover.load(context,folder,members).getPixel(108,96));
+        library.deleteCollection(folder);
+        assertFalse(cached.exists());
     }
     @Test @Config(sdk=35) @GraphicsMode(GraphicsMode.Mode.NATIVE)
     public void collectionCoversFillTheFrameWithoutGaps(){

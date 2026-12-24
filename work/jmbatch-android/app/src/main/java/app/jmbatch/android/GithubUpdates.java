@@ -15,7 +15,7 @@ import org.json.*;
 
 /** Optional check and user-confirmed in-app installation. */
 public final class GithubUpdates {
-    private static final String CURRENT_NOTES="Windows 1.1.2 / Android 1.1.2 — 书架标题居中与收藏夹册数\n\n• 漫画库和收藏夹内的漫画标题、收藏夹名称在封面下方居中显示。超出封面宽度的长标题仍会滚动。\n• 收藏夹名称下方居中显示文件夹图标和漫画总册数。空收藏夹显示「0 册」，搜索或只看星标时仍显示总册数。\n• 修复 Android 9 上部分短标题仍然靠左的问题。";
+    private static final String CURRENT_NOTES="Windows 1.1.3 / Android 1.1.3 — 空间详情、总页数排序与封面滚动优化\n\n• 新增「空间详情」。在「设置 → 下载」中点击「清除缓存」右侧的「详情」，即可查看 JMBatch 总占用、剩余空间、下载缓存和每本漫画的大小。列表默认从大到小排列，可切换顺序。长书名自动滚动，书名下显示编号和大小。可在页面内刷新统计和清除缓存。\n• 在空间详情中长按漫画即可多选，Windows 也可右键选择。勾选框位于每行右侧，底部显示选中本数和合计大小。删除前可确认范围，整本删除会同时移除本地文件和漫画库记录。\n• 漫画库用「总页数」替换「大小」。收藏夹按全部成员的总页数排序。时间默认由新到旧，页数和章节数默认由多到少，再点同一项可反向排序。旧漫画的页数会在后台补齐。收藏夹、星标漫画、普通漫画的分组顺序不变。\n• 收藏夹拼图和单本漫画封面共用本地缓存。快速滑动时直接显示内存中已有的封面，停下后只补当前屏幕的缺图。参与拼图的漫画、顺序或首图变化后会重新生成拼图。\n• 下载、选章和设置页面的蓝色文字改为灰色。下载和重连时进度条为深灰色，暂停和完成时为浅灰色。存储占用和软件更新进度条也统一为灰色，失败提示保留红色。\n• Android 的下载准备提示保持单行，过长的线路信息在末尾省略。窄屏或大字体下，张数与百分比、容量与速度分别保持一行，数字和单位会随可用宽度调整字号。";
     private static final AtomicBoolean busy=new AtomicBoolean();
     private static boolean startupChecked;
     private final Activity activity;
@@ -102,9 +102,7 @@ public final class GithubUpdates {
         progressArea=Ui.column(activity);
         progressBar=new ProgressBar(activity,null,android.R.attr.progressBarStyleHorizontal);
         progressBar.setMax(100);
-        android.content.res.ColorStateList tint=android.content.res.ColorStateList.valueOf(Ui.ACCENT);
-        progressBar.setProgressTintList(tint);progressBar.setIndeterminateTintList(tint);
-        progressBar.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(Ui.LINE));
+        Ui.tintProgress(progressBar,Ui.EMPHASIS);
         progressArea.addView(progressBar,new LinearLayout.LayoutParams(-1,Ui.dp(activity,8)));Ui.gap(progressArea,12);
         statusView=Ui.text(activity,status,14);statusView.setGravity(Gravity.CENTER);progressArea.addView(statusView);Ui.gap(progressArea,18);
         body.addView(progressArea);progressArea.setVisibility(View.GONE);

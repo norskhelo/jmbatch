@@ -20,8 +20,7 @@ public final class LibraryStore {
     public static final class Entry {
         public final String id,title,uri,tree,label,format,collection;
         public final boolean favorite;
-        public final int chapterCount;
-        public final long sizeBytes;
+        public final int chapterCount,pageCount;
         final ChapterUpdates.History history;
         Entry(String id,String title,String uri,String tree,String label,String format,boolean favorite) {
             this(id,title,uri,tree,label,format,favorite,"");
@@ -32,24 +31,23 @@ public final class LibraryStore {
         Entry(String id,String title,String uri,String tree,String label,String format,boolean favorite,String collection,int chapterCount) {
             this(id,title,uri,tree,label,format,favorite,collection,chapterCount,-1);
         }
-        Entry(String id,String title,String uri,String tree,String label,String format,boolean favorite,String collection,int chapterCount,long sizeBytes) {
-            this(id,title,uri,tree,label,format,favorite,collection,chapterCount,sizeBytes,ChapterUpdates.History.EMPTY);
+        Entry(String id,String title,String uri,String tree,String label,String format,boolean favorite,String collection,int chapterCount,int pageCount) {
+            this(id,title,uri,tree,label,format,favorite,collection,chapterCount,pageCount,ChapterUpdates.History.EMPTY);
         }
-        Entry(String id,String title,String uri,String tree,String label,String format,boolean favorite,String collection,int chapterCount,long sizeBytes,ChapterUpdates.History history) {
+        Entry(String id,String title,String uri,String tree,String label,String format,boolean favorite,String collection,int chapterCount,int pageCount,ChapterUpdates.History history) {
             this.history=history;
-            this.id=id;this.title=title;this.uri=uri;this.tree=tree;this.label=label;this.format=format;this.favorite=favorite;this.collection=collection;this.chapterCount=chapterCount;this.sizeBytes=sizeBytes;
+            this.id=id;this.title=title;this.uri=uri;this.tree=tree;this.label=label;this.format=format;this.favorite=favorite;this.collection=collection;this.chapterCount=chapterCount;this.pageCount=pageCount;
         }
         Entry(JSONObject j)throws JSONException {
-            this(j.getString("id"),j.getString("title"),j.getString("uri"),j.getString("tree"),j.getString("label"),j.getString("format"),j.getBoolean("favorite"),j.optString("collection",""),j.optInt("chapterCount",-1),j.optLong("sizeBytes",-1),ChapterUpdates.History.from(j.optJSONObject("chapterHistory")));
+            this(j.getString("id"),j.getString("title"),j.getString("uri"),j.getString("tree"),j.getString("label"),j.getString("format"),j.getBoolean("favorite"),j.optString("collection",""),j.optInt("chapterCount",-1),j.optInt("pageCount",-1),ChapterUpdates.History.from(j.optJSONObject("chapterHistory")));
             if(uri.isEmpty()||(!format.equals("images")&&!format.equals("pdf")&&!format.equals("zip")))throw new JSONException("漫画记录无效");
         }
         JSONObject json()throws JSONException {
-            return new JSONObject().put("id",id).put("title",title).put("uri",uri).put("tree",tree).put("label",label).put("format",format).put("favorite",favorite).put("collection",collection).put("chapterCount",chapterCount).put("sizeBytes",sizeBytes).put("chapterHistory",history.json());
+            return new JSONObject().put("id",id).put("title",title).put("uri",uri).put("tree",tree).put("label",label).put("format",format).put("favorite",favorite).put("collection",collection).put("chapterCount",chapterCount).put("pageCount",pageCount).put("chapterHistory",history.json());
         }
-        Entry inCollection(String value){return new Entry(id,title,uri,tree,label,format,favorite,value,chapterCount,sizeBytes,history);}
-        Entry withChapterCount(int value){return new Entry(id,title,uri,tree,label,format,favorite,collection,value,sizeBytes,history);}
-        Entry withSize(long value){return new Entry(id,title,uri,tree,label,format,favorite,collection,chapterCount,value,history);}
-        Entry withHistory(ChapterUpdates.History value){return new Entry(id,title,uri,tree,label,format,favorite,collection,chapterCount,sizeBytes,value);}
+        Entry inCollection(String value){return new Entry(id,title,uri,tree,label,format,favorite,value,chapterCount,pageCount,history);}
+        Entry withCounts(int chapters,int pages){return new Entry(id,title,uri,tree,label,format,favorite,collection,chapters,pages,history);}
+        Entry withHistory(ChapterUpdates.History value){return new Entry(id,title,uri,tree,label,format,favorite,collection,chapterCount,pageCount,value);}
         boolean isCollection(){return format.equals("collection");}
     }
     private final Context context;
@@ -101,7 +99,9 @@ public final class LibraryStore {
             if(!incomplete)history=history.record(task);
             if(old!=null&&old.title.equals(task.title)&&old.id.equals(task.id)&&old.history==history)continue;
             int count=old==null?(task.selectedChapters.isEmpty()?-1:task.selectedChapters.size()):old.chapterCount;
-            next.put(task.resultUri,new Entry(task.id,task.title,task.resultUri,task.settings.outputUri,task.settings.outputLabel,task.settings.format,old!=null&&old.favorite,old==null?"":old.collection,count,old==null?-1:old.sizeBytes,history));changed=true;
+            // Update tasks count only the newly downloaded pages, not the entire book.
+            int pages=old!=null?old.pageCount:(task.updateParent.isEmpty()&&task.total>0?task.total:-1);
+            next.put(task.resultUri,new Entry(task.id,task.title,task.resultUri,task.settings.outputUri,task.settings.outputLabel,task.settings.format,old!=null&&old.favorite,old==null?"":old.collection,count,pages,history));changed=true;
         }
         if(changed)persist(next);
     }
@@ -124,70 +124,47 @@ public final class LibraryStore {
         if(entry==null)throw new IOException("原漫画已移除，请刷新漫画库");
         return entry;
     }
-    synchronized void finishMerge(Entry original,Entry extra,String uri,int count)throws IOException {
+    synchronized void finishMerge(Entry original,Entry extra,String uri,int count,int pages)throws IOException {
         writable();
         Entry current=entries.get(original.uri);
         if(current==null)current=entries.get(uri);
         if(current==null)throw new IOException("原漫画记录不存在");
         LinkedHashMap<String,Entry> next=new LinkedHashMap<>();
         Entry merged=new Entry(current.id,current.title,uri,current.tree,current.label,current.format,
-            current.favorite||(extra!=null&&extra.favorite),current.collection,count,-1,current.history);
+            current.favorite||(extra!=null&&extra.favorite),current.collection,count,pages,current.history);
         for(Entry entry:entries.values()){
             if(entry.uri.equals(current.uri))next.put(uri,merged);
             else if(extra==null||!entry.uri.equals(extra.uri))next.put(entry.uri,entry);
         }
         persist(next);
     }
-    boolean fillChapterCounts(List<Entry> snapshot)throws IOException {
-        Map<String,Integer> counts=new HashMap<>();
-        // No store lock during file/provider I/O, so sorting remains immediate.
-        for(Entry item:snapshot)if(item.chapterCount<0&&!item.isCollection()) {
-            try{counts.put(item.uri,ChapterDeletion.inspect(context,item,()->false).counts.size());}
-            catch(Exception ignored){/* Leave unavailable files unknown for a later session. */}
+    boolean fillBookCounts(List<Entry> snapshot)throws IOException {
+        Map<String,int[]> counts=new HashMap<>();
+        // Use the reader's page index for images, ZIP and PDF. Never decode images or hold
+        // the store lock during file/provider I/O.
+        for(Entry item:snapshot){
+            if(item.isCollection()||(item.chapterCount>=0&&item.pageCount>=0))continue;
+            try{
+                checkLocation(item);
+                try(ReaderSource source=new ReaderSource(context,item,()->{})){
+                    Set<Integer> chapters=new HashSet<>();
+                    for(int chapter:source.chapters)chapters.add(chapter);
+                    counts.put(item.uri,new int[]{chapters.size(),source.chapters.length});
+                }
+            }catch(Exception ignored){/* Retry unavailable files next session. */}
         }
         synchronized(this){
             writable();LinkedHashMap<String,Entry> next=new LinkedHashMap<>(entries);boolean changed=false;
-            for(Map.Entry<String,Integer> count:counts.entrySet()){
+            for(Map.Entry<String,int[]> count:counts.entrySet()){
                 Entry current=next.get(count.getKey());
-                if(current!=null&&current.chapterCount<0&&count.getValue()>0){next.put(current.uri,current.withChapterCount(count.getValue()));changed=true;}
+                if(current==null||(current.chapterCount>=0&&current.pageCount>=0))continue;
+                // Keep known counts, including the original chapters of a downloaded PDF.
+                int chapters=current.chapterCount<0?count.getValue()[0]:current.chapterCount;
+                int pages=current.pageCount<0?count.getValue()[1]:current.pageCount;
+                next.put(current.uri,current.withCounts(chapters,pages));changed=true;
             }
             if(changed)persist(next);return changed;
         }
-    }
-    boolean fillSizes(List<Entry> snapshot)throws IOException {
-        Map<String,Long> sizes=new HashMap<>();
-        // File/provider I/O stays outside the lock used by cached sorting.
-        for(Entry item:snapshot)if(item.sizeBytes<0&&!item.isCollection()) {
-            try{long size=readSize(item);if(size>=0)sizes.put(item.uri,size);}
-            catch(Exception ignored){/* Keep unavailable sizes unknown; retry next session. */}
-        }
-        synchronized(this){
-            writable();LinkedHashMap<String,Entry> next=new LinkedHashMap<>(entries);boolean changed=false;
-            for(Map.Entry<String,Long> size:sizes.entrySet()){
-                Entry current=next.get(size.getKey());
-                if(current!=null&&current.sizeBytes<0){next.put(current.uri,current.withSize(size.getValue()));changed=true;}
-            }
-            if(changed)persist(next);return changed;
-        }
-    }
-    private long readSize(Entry item)throws Exception {
-        Uri uri=Uri.parse(item.uri);File local=AlbumStorage.local(context,uri);
-        if(local!=null)return localSize(local);
-        if(item.format.equals("images")){
-            long size=0;
-            for(AlbumStorage.Image image:AlbumStorage.load(context,uri).images){if(image.size<0)return -1;size=Math.addExact(size,image.size);}
-            return size;
-        }
-        try(Cursor cursor=context.getContentResolver().query(uri,new String[]{"_size"},null,null,null)){
-            return cursor!=null&&cursor.moveToFirst()&&!cursor.isNull(0)?cursor.getLong(0):-1;
-        }
-    }
-    private static long localSize(File file)throws IOException {
-        java.nio.file.attribute.BasicFileAttributes attrs=java.nio.file.Files.readAttributes(file.toPath(),java.nio.file.attribute.BasicFileAttributes.class,java.nio.file.LinkOption.NOFOLLOW_LINKS);
-        if(attrs.isSymbolicLink())throw new IOException("拒绝访问链接");
-        if(!attrs.isDirectory())return attrs.size();
-        File[] children=file.listFiles();if(children==null)throw new IOException("无法读取漫画目录大小");
-        long sum=0;for(File child:children)if(!java.nio.file.Files.isSymbolicLink(child.toPath()))sum=Math.addExact(sum,localSize(child));return sum;
     }
     public synchronized List<Entry> list(String query,boolean favorites)throws IOException {
         writable();ArrayList<Entry> result=new ArrayList<>();
@@ -197,7 +174,7 @@ public final class LibraryStore {
     public synchronized void favorite(Entry item)throws IOException {
         writable();Entry current=entries.get(item.uri);if(current==null)throw new IOException("记录已移除，请刷新");
         LinkedHashMap<String,Entry> next=new LinkedHashMap<>(entries);
-        next.put(current.uri,new Entry(current.id,current.title,current.uri,current.tree,current.label,current.format,!current.favorite,current.collection,current.chapterCount,current.sizeBytes,current.history));persist(next);
+        next.put(current.uri,new Entry(current.id,current.title,current.uri,current.tree,current.label,current.format,!current.favorite,current.collection,current.chapterCount,current.pageCount,current.history));persist(next);
     }
     private File appFile(Entry item)throws IOException {
         Uri uri=Uri.parse(item.uri);
@@ -269,7 +246,7 @@ public final class LibraryStore {
         writable();LinkedHashMap<String,Entry> next=new LinkedHashMap<>(entries);Set<String> changed=new HashSet<>();
         for(Entry item:selected){
             Entry current=next.get(item.uri);if(current==null)throw new IOException("部分记录已移除，请刷新后重试");
-            next.put(current.uri,new Entry(current.id,current.title,current.uri,current.tree,current.label,current.format,favorite,current.collection,current.chapterCount,current.sizeBytes,current.history));changed.add(current.uri);
+            next.put(current.uri,new Entry(current.id,current.title,current.uri,current.tree,current.label,current.format,favorite,current.collection,current.chapterCount,current.pageCount,current.history));changed.add(current.uri);
         }
         if(!changed.isEmpty())persist(next);return changed.size();
     }
@@ -278,7 +255,7 @@ public final class LibraryStore {
         synchronized(store){synchronized(this){
             writable();Entry current=entries.get(original.uri);if(current==null)throw new IOException("漫画记录已变化，请刷新");
             LinkedHashMap<String,Entry> previous=new LinkedHashMap<>(entries),next=new LinkedHashMap<>();
-            Entry updated=new Entry(current.id,current.title,replacement.uri,current.tree,current.label,current.format,current.favorite,current.collection,replacement.chapterCount,-1,current.history);
+            Entry updated=new Entry(current.id,current.title,replacement.uri,current.tree,current.label,current.format,current.favorite,current.collection,replacement.chapterCount,replacement.pageCount,current.history);
             for(Entry entry:entries.values())next.put(entry.uri.equals(original.uri)?updated.uri:entry.uri,entry.uri.equals(original.uri)?updated:entry);
             List<Store.Task> affected=new ArrayList<>();for(Store.Task task:store.tasks)if(task.resultUri.equals(original.uri))affected.add(task);
             List<Store.Task> pending=new ArrayList<>();for(Store.Task task:store.tasks)if(task.updateParent.equals(original.uri))pending.add(task);
@@ -329,6 +306,7 @@ public final class LibraryStore {
         LinkedHashMap<String,String> folders=new LinkedHashMap<>(collections);folders.remove(key);
         LinkedHashMap<String,Entry> next=new LinkedHashMap<>();for(Entry entry:entries.values())next.put(entry.uri,entry.collection.equals(key)?entry.inCollection(""):entry);
         persist(next,folders);
+        CollectionCover.forget(context,key);
     }
     public synchronized int moveToCollection(List<Entry> selected,String key)throws IOException {
         writable();if(!key.isEmpty()&&!collections.containsKey(key))throw new IOException("收藏夹不存在");

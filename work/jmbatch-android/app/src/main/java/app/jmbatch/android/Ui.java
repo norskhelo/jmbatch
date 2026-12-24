@@ -53,7 +53,15 @@ public final class Ui {
     static void surface(Activity activity,Dialog dialog,Runnable after){surfaces.put(activity,dialog);dialog.setOnDismissListener(d->{surfaces.remove(activity);after.run();});}
     private static ViewGroup decor(Activity activity){Dialog dialog=surfaces.get(activity);return (ViewGroup)(dialog!=null&&dialog.isShowing()?dialog.getWindow():activity.getWindow()).getDecorView();}
     public static final int BG=Color.rgb(245,245,247), INK=Color.rgb(29,31,38), MUTED=Color.rgb(116,119,128),
-        LINE=Color.rgb(218,220,225), ACCENT=Color.rgb(115,117,124), BLUE=Color.rgb(51,99,189);
+        LINE=Color.rgb(218,220,225), ACCENT=Color.rgb(115,117,124), EMPHASIS=0xff555555,
+        SECONDARY_TEXT=0xff666666, INACTIVE_PROGRESS=0xff999999, PROGRESS_TRACK=0xffe5e5e5;
+
+    static void tintProgress(ProgressBar bar,int color){
+        ColorStateList fill=ColorStateList.valueOf(color);
+        bar.setProgressTintList(fill);
+        bar.setIndeterminateTintList(fill);
+        bar.setProgressBackgroundTintList(ColorStateList.valueOf(PROGRESS_TRACK));
+    }
     public static final int ADD_ACTION_TEXT_SIZE=28;
     private Ui(){}
     public static int dp(Context c,int n){return Math.round(c.getResources().getDisplayMetrics().density*n);}
@@ -92,6 +100,10 @@ public final class Ui {
             final Paint p=new Paint(3);
             public void draw(Canvas original){Canvas canvas=original;canvas.save();canvas.translate(getBounds().left,getBounds().top);canvas.scale(getBounds().width()/24f,getBounds().height()/24f);p.setColor(INK);p.setStrokeWidth(1.6f);p.setStyle(Paint.Style.STROKE);p.setStrokeJoin(Paint.Join.ROUND);p.setStrokeCap(Paint.Cap.ROUND);Path path=new Path();
                 if(kind.equals("trash")){path.moveTo(6,8);path.lineTo(7,21);path.lineTo(18,21);path.lineTo(19,8);path.moveTo(4,6);path.lineTo(21,6);path.moveTo(9,6);path.lineTo(9,3);path.lineTo(16,3);path.lineTo(16,6);path.moveTo(10,10);path.lineTo(10,18);path.moveTo(15,10);path.lineTo(15,18);}
+                else if(kind.equals("refresh")){
+                    path.addArc(4,4,20,20,4,316);
+                    path.moveTo(19,2);path.lineTo(19,7);path.lineTo(14,7);
+                }
                 else if(kind.equals("collection")){
                     p.setStyle(Paint.Style.FILL);
                     p.setColor(0xff8b96a4);

@@ -38,6 +38,7 @@ def build(view,parent):
     view.cover_placeholder=ImageTk.PhotoImage(Image.new('RGB',(72,96),BG),master=view.window)
     scroll=ttk.Scrollbar(holder,command=view.tree.yview)
     def scrolled(first,last):
+        view.cover_scrolled(float(first))
         scroll.set(first,last)
         if float(first)>0 or float(last)<1:scroll.pack(side='right',fill='y')
         else:scroll.pack_forget()
@@ -82,19 +83,19 @@ def sort_menu(view):
         if view.busy:return
         view.sort_descending = mode == view.sort_mode and not getattr(view, 'sort_descending', False)
         view.sort_mode=mode
-        if view.sort_mode in ('size','time'):
+        if mode in ('time', 'pages', 'chapters'):
+            view.reset_viewport = True
+        if mode == 'time':
             def load():
                 facts={}
                 for key,item in view.library.entries.items():
                     try:
-                        path=Path(item['path']);st=path.stat()
-                        if view.sort_mode=='time':facts[key]=st.st_mtime
-                        elif view.sort_mode=='size':facts[key]=sum(p.stat().st_size for p in path.rglob('*') if p.is_file() and not p.is_symlink()) if path.is_dir() else st.st_size
+                        facts[key]=Path(item['path']).stat().st_mtime
                     except (OSError,ValueError):facts[key]=-1
                 return facts
             view.run(load,lambda facts:(setattr(view,'sort_facts',facts),view.render()))
         else:view.render()
-    for label,value in [('名称','name'),('时间','time'),('大小','size'),('章节数','chapters'),('序号','number')]:
+    for label,value in [('名称','name'),('时间','time'),('总页数','pages'),('章节数','chapters'),('序号','number')]:
         if value == view.sort_mode:
             label += '  ↓' if getattr(view, 'sort_descending', False) else '  ↑'
         menu.add_command(label=label,command=lambda m=value:choose(m))
@@ -111,8 +112,9 @@ def number_key(value):
 
 def sorted_items(view,items):
     from name_sort import name_key
-    facts=({key:item.get('chapter_count',-1) for key,item in view.library.entries.items()}
-           if view.sort_mode=='chapters' else dict(view.sort_facts))
+    field = {'chapters': 'chapter_count', 'pages': 'page_count'}.get(view.sort_mode)
+    facts = ({key: item.get(field, -1) for key, item in view.library.entries.items()}
+             if field else dict(view.sort_facts))
     if view.sort_mode not in ('name','number'):
         folders={key:0 for key,item in items if item.get('format')=='collection'}
         for key,item in view.library.entries.items():
@@ -121,35 +123,36 @@ def sorted_items(view,items):
                 value=max(0,facts.get(key,0))
                 folders[folder]=max(folders[folder],value) if view.sort_mode=='time' else folders[folder]+value
         facts.update(folders)
-    descending = getattr(view, 'sort_descending', False)
+    reverse_order = getattr(view, 'sort_descending', False)
     def group(pair):
         item = pair[1]
         return 0 if item.get('format') == 'collection' else 1 if item.get('favorite') else 2
 
     # Stable passes reverse only the active field, never the category order or title tie-breaker.
     ordered = sorted(items, key=lambda pair: name_key(pair[1]['title']),
-                     reverse=descending and view.sort_mode == 'name')
+                     reverse=reverse_order and view.sort_mode == 'name')
     if view.sort_mode == 'number':
         numbers = {key: number_key(item.get('id') if item.get('format') != 'collection' else None)
                    for key, item in ordered}
-        ordered.sort(key=lambda pair: numbers[pair[0]][1:], reverse=descending)
+        ordered.sort(key=lambda pair: numbers[pair[0]][1:], reverse=reverse_order)
         ordered.sort(key=lambda pair: numbers[pair[0]][0])  # Unknown IDs stay last.
     elif view.sort_mode != 'name':
-        ordered.sort(key=lambda pair: facts.get(pair[0], 0), reverse=descending)
+        # ↑ shows the newest books or the highest page/chapter counts first.
+        ordered.sort(key=lambda pair: facts.get(pair[0], 0), reverse=not reverse_order)
     return sorted(ordered, key=group)
 
 
-def prepare_chapter_counts(view):
+def prepare_book_counts(view):
     """Populate legacy metadata without blocking the library or a sort change."""
     if getattr(view,'chapter_scan_running',False):return
     attempted=getattr(view,'chapter_scan_attempted',set())
     items=[(key,dict(item)) for key,item in view.library.entries.items()
-           if item.get('chapter_count',-1)<0 and key not in attempted]
+           if key not in attempted and (item.get('chapter_count',-1)<0 or item.get('page_count',-1)<0)]
     if not items:return
     view.chapter_scan_attempted=attempted|{key for key,_ in items}
     view.chapter_scan_running=True;results=queue.Queue()
     def scan():
-        try:results.put((view.library.read_chapter_counts(items),None))
+        try:results.put((view.library.read_book_counts(items),None))
         except Exception as error:results.put(({},str(error)))
     def poll():
         if view.busy or results.empty():view.chapter_scan_timer=view.window.after(100,poll);return
@@ -157,11 +160,11 @@ def prepare_chapter_counts(view):
         counts,error=results.get();view.chapter_scan_running=False
         try:
             if error:raise OSError(error)
-            changed=view.library.save_chapter_counts(counts)
+            changed=view.library.save_book_counts(counts)
         except Exception as error:
-            view.status.set('章节信息保存失败：'+str(error));return
+            view.status.set('漫画信息保存失败：'+str(error));return
         if changed:view.render()
-        else:prepare_chapter_counts(view)
+        else:prepare_book_counts(view)
     threading.Thread(target=scan,daemon=True).start();view.chapter_scan_timer=view.window.after(100,poll)
 
 
@@ -194,12 +197,15 @@ def share(view):
     view.run(operation,view.status.set,file_keys=keys)
 
 
-def delete_selection(view):
-    keys=list(view.tree.selection())
+def delete_selection(view, keys=None, *, owner=None, on_deleted=None):
+    keys=list(view.tree.selection()) if keys is None else list(keys)
     if not keys:return
+    owner=owner or view.window
     from chapter_delete import inspect,delete_chapters
     def prepared(plans):
-        dialog,body=modal(view.window,500,blur=True);ttk.Label(body,text='是否删除文件',font=('Microsoft YaHei UI',14,'bold'),anchor='center').pack(fill='x')
+        dialog,body=modal(owner,500,blur=True);ttk.Label(body,text='是否删除文件',font=('Microsoft YaHei UI',14,'bold'),anchor='center').pack(fill='x')
+        if on_deleted:
+            ttk.Label(body,text=f'已选中 {len(keys)} 本漫画。整本删除将同时移除本地文件和漫画库记录。',wraplength=380,justify='center',anchor='center').pack(fill='x',pady=(10,0))
         holder=ttk.Frame(body)
         if any(len(p['chapters'])>1 for p in plans.values()):holder.pack(fill='x',pady=15)
         canvas=tk.Canvas(holder,height=260,highlightthickness=0,bg='white',yscrollincrement=1);scroll=ttk.Scrollbar(holder,command=canvas.yview);scroll.pack(side='right',fill='y');canvas.pack(fill='both',expand=True);canvas.configure(yscrollcommand=scroll.set);inner=ttk.Frame(canvas);item=canvas.create_window(0,0,anchor='nw',window=inner);canvas.bind('<Configure>',lambda e:canvas.itemconfigure(item,width=e.width));inner.bind('<Configure>',lambda e:canvas.configure(scrollregion=canvas.bbox('all')));dialog.bind('<MouseWheel>',lambda e:canvas.yview_scroll(-int(e.delta/120)*32,'units'))
@@ -222,7 +228,7 @@ def delete_selection(view):
                     done,errors,remaining=view.library.remove_many(whole,view.app.engine.tasks,True,view.cancelled,lambda d,t:None);messages.append(f'已删除 {len(done)} 本；失败 {len(errors)} 本')
                     if errors:messages.extend(str(e) for _,e in errors)
                 return '\n'.join(messages)
-            view.run(operation,lambda text:(view.status.set(text),view.exit_batch()),file_keys=keys)
+            view.run(operation,on_deleted or (lambda text:(view.status.set(text),view.exit_batch())),file_keys=keys)
         actions(body,'确认','取消',remove,dialog.destroy)
     view.run(lambda:{key:inspect(view.library,key) for key in keys},prepared,file_keys=keys)
 

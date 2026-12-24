@@ -3,7 +3,7 @@ import tkinter as tk
 from tkinter import font, ttk
 import ui_messages as messagebox
 
-from ui_common import INK, LINE, MUTED, modal, rounded
+from ui_common import EMPHASIS, INK, LINE, MUTED, SECONDARY_TEXT, modal, rounded
 
 
 def _fit(text, face, width):
@@ -135,9 +135,9 @@ class ChapterPicker:
             label = f'已选 {count}/{total} 章'
             size = badge.measure(label)+24
             name = _fit(f'JM{task.album_id} · {task.title}', subtitle, width-size-10)
-            detail.create_text(0, 16, text=name, font=subtitle, anchor='w', fill='#596775')
+            detail.create_text(0, 16, text=name, font=subtitle, anchor='w', fill=SECONDARY_TEXT)
             rounded(detail, width-size, 3, size, 26, 13, fill='#eff3f8', outline='')
-            detail.create_text(width-size/2, 16, text=label, font=badge, fill='#38485c')
+            detail.create_text(width-size/2, 16, text=label, font=badge, fill=EMPHASIS)
 
         detail.bind('<Configure>', lambda e: status(sum(self.list.checked)))
         tk.Frame(body, height=1, bg=LINE).pack(fill='x')

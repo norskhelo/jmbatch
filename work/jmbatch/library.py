@@ -77,6 +77,11 @@ class Library:
                 item["chapter_count"] = previous["chapter_count"]
             elif not previous and getattr(task, "selected_chapters", None):
                 item["chapter_count"] = len({chapter["id"] for chapter in task.selected_chapters})
+            # Queue totals describe the original download, not later chapter edits.
+            if "page_count" in previous:
+                item["page_count"] = previous["page_count"]
+            elif not previous and getattr(task, "total", 0) > 0:
+                item["page_count"] = task.total
             if item != previous:
                 self.entries[key] = item
                 changed = True
@@ -88,15 +93,15 @@ class Library:
                 raise
 
     @staticmethod
-    def read_chapter_counts(items):
-        """One-time background migration for imports and older library entries."""
+    def read_book_counts(items):
+        """Read chapter and page totals together, without decoding page images."""
         from reader import ReaderSource
         counts = {}
         for key, item in items:
             try:
                 source = ReaderSource(item["path"])
                 try:
-                    counts[key] = len({page["chapter"] for page in source.pages})
+                    counts[key] = len({page["chapter"] for page in source.pages}), len(source.pages)
                 finally:
                     source.close()
             except Exception:
@@ -105,12 +110,18 @@ class Library:
         return counts
 
     @synchronized
-    def save_chapter_counts(self, counts):
+    def save_book_counts(self, counts):
         previous = self.entries.copy()
-        for key, count in counts.items():
+        for key, (chapters, pages) in counts.items():
             item = self.entries.get(key)
-            if item is not None and item.get("chapter_count", -1) < 0 and count > 0:
-                self.entries[key] = dict(item, chapter_count=count)
+            if item is None:
+                continue
+            # A downloaded PDF can have a known chapter count even though it reads as one.
+            if item.get("chapter_count", -1) < 0 and chapters > 0:
+                item = dict(item, chapter_count=chapters)
+            if item.get("page_count", -1) < 0 and pages > 0:
+                item = dict(item, page_count=pages)
+            self.entries[key] = item
         if self.entries == previous:
             return False
         try:
@@ -176,6 +187,8 @@ class Library:
             raise ValueError("收藏夹不存在")
         self._save_collections({k: v for k, v in self.collections.items() if k != key},
                                {k: dict(v, collection="") if v.get("collection") == key else v for k, v in self.entries.items()})
+        from cover_cache import CoverCache
+        CoverCache(self.path.parent).forget(key, "collection")
 
     @synchronized
     def move_to_collection(self, keys, collection=""):
@@ -241,8 +254,10 @@ class Library:
                         continue
                     try:
                         from albums import read_album
-                        data, _ = read_album(entry.path)
-                        found.append(dict(id=str(data["id"]), title=data["title"], path=entry.path, root=str(root), format="images", favorite=False, added=time.time()))
+                        data, pages = read_album(entry.path)
+                        found.append(dict(id=str(data["id"]), title=data["title"], path=entry.path,
+                                          root=str(root), format="images", favorite=False, added=time.time(),
+                                          chapter_count=len({p["chapter"] for p in pages}), page_count=len(pages)))
                     except (OSError, ValueError, KeyError):
                         skipped += 1
                     continue

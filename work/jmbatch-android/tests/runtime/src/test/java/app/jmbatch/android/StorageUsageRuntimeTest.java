@@ -148,6 +148,84 @@ public class StorageUsageRuntimeTest {
         assertFalse(usage.partial);
     }
 
+    @Test public void breakdownSeparatesAppFilesFromCacheAndCountsFoldersOnce() throws Exception {
+        File root = AlbumStorage.root(context);
+        File album = new File(root, "JM100-original-01234567");
+        File chapter = new File(album, "chapter");
+        assertTrue(chapter.mkdirs());
+        File page = new File(chapter, "01.jpg");
+        Files.write(page.toPath(), new byte[48]);
+        Files.write(new File(album, "index.json").toPath(), new byte[3]);
+        Files.write(new File(root, "123.zip").toPath(), new byte[21]);
+        Files.write(new File(root, ".partial.zip").toPath(), new byte[100]);
+        Store.Task done = new Store.Task("100", store.settings);
+        done.title = "下载标题";
+        done.status = "done";
+        done.resultUri = ExportProvider.uri(context, album).toString();
+        store.tasks.add(done);
+        File work = new File(context.getFilesDir(), "work/task");
+        assertTrue(work.mkdirs());
+        Files.write(new File(work, "cache").toPath(), new byte[13]);
+        LibraryStore.Entry entry = new LibraryStore.Entry("100", "书架标题", done.resultUri, "", "", "images", false, "", 3, 120);
+        LinkedHashMap<String,LibraryStore.Entry> library = new LinkedHashMap<>();
+        library.put(entry.uri, entry);
+        ReflectionHelpers.setField(LibraryStore.get(context), "entries", library);
+
+        StorageUsage usage = StorageUsage.read(context, store, new CancellationSignal(), true);
+        assertEquals(400, usage.allBytes);
+        assertEquals(400, usage.phoneBytes);
+        assertEquals(72, usage.bookBytes);
+        assertEquals(13, usage.cacheBytes);
+        assertEquals(2, usage.books.size());
+        assertEquals("书架标题", usage.books.get(0).title);
+        assertEquals("100 · " + android.text.format.Formatter.formatShortFileSize(context, 51),
+                usage.books.get(0).info(context));
+        assertEquals(entry.uri, usage.books.get(0).uri.toString());
+        assertSame(entry, usage.books.get(0).entry);
+        assertNull(usage.books.get(1).entry);
+        assertEquals(51, usage.books.get(0).bytes);
+        assertEquals(21, usage.books.get(1).bytes);
+        assertEquals(48, page.length());
+        assertSame(entry, LibraryStore.get(context).list("", false).get(0));
+        assertTrue(StorageUsage.read(context, store, new CancellationSignal()).books.isEmpty());
+    }
+
+    @Test public void breakdownOrdersAllLocationsAndReportsRevokedBooksLast() throws Exception {
+        provider(DISK);
+        LinkedHashMap<String,LibraryStore.Entry> library = new LinkedHashMap<>();
+        for (String id : new String[]{"primary:Books/album", "primary:Books/gone", "primary:Books/revoked",
+                "primary:Books/unknown-size", "ABCD-1234:other.zip", "primary:Books/album"}) {
+            Uri uri = document(DISK, "grant" + library.size(), id);
+            LibraryStore.Entry entry = new LibraryStore.Entry("456", "记录" + library.size(), uri.toString(), "",
+                    "", id.endsWith("album") ? "images" : "zip", id.endsWith("zip"), "collection:1");
+            library.put(entry.uri, entry);
+        }
+        ReflectionHelpers.setField(LibraryStore.get(context), "entries", library);
+        StorageUsage usage = StorageUsage.read(context, store, new CancellationSignal(), true);
+        assertEquals(432, usage.phoneBytes);
+        assertEquals(442, usage.allBytes);
+        assertEquals(42, usage.bookBytes);
+        assertTrue(usage.partial);
+        assertEquals(4, usage.books.size());
+        assertEquals(32, usage.books.get(0).bytes);
+        assertEquals(10, usage.books.get(1).bytes);
+        assertEquals(-1, usage.books.get(2).bytes);
+        assertTrue(usage.books.get(2).info(context).endsWith("无法读取"));
+        assertEquals(-1, usage.books.get(3).bytes);
+    }
+
+    @Test public void breakdownIncludesRecognizableArchivesAndHonorsCancellation() {
+        provider(DISK);
+        store.settings.outputUri = DocumentsContract.buildTreeDocumentUri(DISK,"primary:Books").toString();
+        CancellationSignal cancel = new CancellationSignal();
+        StorageUsage usage = StorageUsage.read(context, store, cancel, true);
+        assertEquals(1, usage.books.size());
+        assertEquals("sample", usage.books.get(0).title);
+        assertEquals(10, usage.bookBytes);
+        cancel.cancel();
+        assertThrows(OperationCanceledException.class, () -> StorageUsage.read(context, store, cancel, true));
+    }
+
     @Test public void fallbackReflectsRealFilesGrowingAndBeingDeleted() throws Exception {
         appBytes = -1;
         File book = new File(context.getExternalFilesDir(null), "example.zip");
@@ -164,10 +242,17 @@ public class StorageUsageRuntimeTest {
         Activity activity = Robolectric.buildActivity(Activity.class).setup().visible().get();
         GithubUpdates updates = new GithubUpdates(activity, new Button(activity));
         SettingsScreen screen = new SettingsScreen(activity, store, updates, () -> {}, () -> new TextView(activity), () -> {});
-        View page = screen.build(() -> {});
+        java.util.concurrent.atomic.AtomicBoolean opened = new java.util.concurrent.atomic.AtomicBoolean();
+        View page = screen.build(() -> {}, () -> opened.set(true));
         activity.setContentView(page);
         StorageUsageView meter = RedesignRuntimeTest.find(page, StorageUsageView.class, null);
         assertNotNull(meter);
+        Button clear = RedesignRuntimeTest.find(page, Button.class, "清除缓存");
+        Button details = RedesignRuntimeTest.find(page, Button.class, "详情");
+        assertSame(clear.getParent(), details.getParent());
+        assertEquals(1, ((LinearLayout) clear.getParent()).indexOfChild(details));
+        details.performClick();
+        assertTrue(opened.get());
         ProgressBar bar = RedesignRuntimeTest.find(meter, ProgressBar.class, null);
         waitFor(bar, 40);
         appBytes = 700;
@@ -194,7 +279,7 @@ public class StorageUsageRuntimeTest {
         appBytes = 24_700;
         SettingsScreen screen = new SettingsScreen(activity, store, new GithubUpdates(activity, new Button(activity)),
                 () -> {}, () -> new TextView(activity), () -> {});
-        View page = screen.build(() -> {});
+        View page = screen.build(() -> {}, () -> {});
         activity.setContentView(page);
         StorageUsageView meter = RedesignRuntimeTest.find(page, StorageUsageView.class, null);
         ProgressBar bar = RedesignRuntimeTest.find(meter, ProgressBar.class, null);

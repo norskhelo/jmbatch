@@ -37,6 +37,94 @@ public class LibraryMoveScrollRuntimeTest {
     }
     @After public void close(){if(screen!=null)screen.close();if(controller!=null)controller.pause().stop().destroy();shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1));}
     int index(String uri)throws Exception{for(int i=0;i<grid().getCount();i++)if(((LibraryStore.Entry)grid().getItemAtPosition(i)).uri.equals(uri))return i;return -1;}
+    @Test public void scrollUsesWarmCoversAndDefersMissingFoldersAndBooksUntilIdle()throws Exception{
+        GridView view=grid();
+        AbsListView.OnScrollListener scroll=shadowOf(view).getOnScrollListener();
+        ThreadPoolExecutor worker=(ThreadPoolExecutor)field(screen,"coverWorker");
+        CountDownLatch started=new CountDownLatch(1),release=new CountDownLatch(1);
+        worker.execute(()->{started.countDown();try{release.await(10,TimeUnit.SECONDS);}catch(InterruptedException ignored){}});
+        try{
+            assertTrue(started.await(5,TimeUnit.SECONDS));
+            ((android.util.LruCache)field(screen,"coverCache")).evictAll();
+            String comic=((LibraryStore.Entry)view.getItemAtPosition(1)).uri;
+            Object warm=cacheCover(comic);
+            scroll.onScrollStateChanged(view,AbsListView.OnScrollListener.SCROLL_STATE_TOUCH_SCROLL);
+            assertTrue(worker.getQueue().isEmpty());
+            view.getAdapter().getView(0,view.getChildAt(0),view);
+            View row=view.getAdapter().getView(0,null,view);
+            assertEquals(View.VISIBLE,((View)field(row,"placeholder")).getVisibility());
+            view.getAdapter().getView(1,row,view);
+            assertSame(field(warm,"bitmap"),((android.graphics.drawable.BitmapDrawable)
+                ((ImageView)field(row,"image")).getDrawable()).getBitmap());
+            scroll.onScrollStateChanged(view,AbsListView.OnScrollListener.SCROLL_STATE_FLING);
+            view.getAdapter().getView(2,row,view);
+            assertEquals(View.VISIBLE,((View)field(row,"placeholder")).getVisibility());
+            assertTrue("no new work during a gesture",worker.getQueue().isEmpty());
+            scroll.onScrollStateChanged(view,AbsListView.OnScrollListener.SCROLL_STATE_IDLE);
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50));
+            Set<?> pending=(Set<?>)field(screen,"coverPending");
+            assertTrue("missing visible folder in "+pending,pending.contains(folder));
+            assertFalse(pending.contains(comic));
+            assertTrue(pending.contains(((LibraryStore.Entry)view.getItemAtPosition(2)).uri));
+            scroll.onScrollStateChanged(view,AbsListView.OnScrollListener.SCROLL_STATE_FLING);
+            assertTrue("clear the previous viewport",worker.getQueue().isEmpty());
+            view.setSelection(24);
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50));
+            assertTrue(view.getFirstVisiblePosition()>0);
+            assertTrue(worker.getQueue().isEmpty());
+            scroll.onScrollStateChanged(view,AbsListView.OnScrollListener.SCROLL_STATE_IDLE);
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50));
+            assertFalse(pending.isEmpty());
+            for(Object uri:pending){
+                int pos=index((String)uri);
+                assertTrue(pos>=view.getFirstVisiblePosition()&&pos<=view.getLastVisiblePosition());
+            }
+        }finally{release.countDown();}
+    }
+    @Test public void coverCompletionUpdatesOnlyItsBoundTileWithoutRefreshingAdapter()throws Exception{
+        ThreadPoolExecutor worker=(ThreadPoolExecutor)field(screen,"coverWorker");
+        GridView view=grid();
+        assertTrue(view.getChildCount()>1);
+        int[] changes={0};
+        view.getAdapter().registerDataSetObserver(new android.database.DataSetObserver(){
+            @Override public void onChanged(){changes[0]++;}
+        });
+        AbsListView.OnScrollListener scroll=shadowOf(view).getOnScrollListener();
+        scroll.onScrollStateChanged(view,AbsListView.OnScrollListener.SCROLL_STATE_FLING);
+        ((android.util.LruCache)field(screen,"coverCache")).evictAll();
+        View row=view.getChildAt(0);
+        assertSame(row,view.getAdapter().getView(0,row,view));
+        assertEquals(View.VISIBLE,((View)field(row,"placeholder")).getVisibility());
+        scroll.onScrollStateChanged(view,AbsListView.OnScrollListener.SCROLL_STATE_IDLE);
+        worker.submit(()->{}).get(10,TimeUnit.SECONDS);
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100));
+        assertEquals(0,changes[0]);
+        assertEquals(View.GONE,((View)field(view.getChildAt(0),"placeholder")).getVisibility());
+        assertNotNull(((ImageView)field(view.getChildAt(0),"image")).getDrawable());
+        assertEquals(View.VISIBLE,((View)field(view.getChildAt(1),"placeholder")).getVisibility());
+    }
+    @Test public void anAlreadyDecodedFolderCannotOverwriteARecycledBookDuringFling()throws Exception{
+        GridView view=grid();
+        ThreadPoolExecutor worker=(ThreadPoolExecutor)field(screen,"coverWorker");
+        AbsListView.OnScrollListener scroll=shadowOf(view).getOnScrollListener();
+        scroll.onScrollStateChanged(view,AbsListView.OnScrollListener.SCROLL_STATE_TOUCH_SCROLL);
+        android.util.LruCache cache=(android.util.LruCache)field(screen,"coverCache");
+        cache.evictAll();
+        View tile=view.getChildAt(0);
+        view.getAdapter().getView(0,tile,view);
+        scroll.onScrollStateChanged(view,AbsListView.OnScrollListener.SCROLL_STATE_IDLE);
+        // Leave the completed worker's callback on the paused main looper.
+        worker.submit(()->{}).get(10,TimeUnit.SECONDS);
+        scroll.onScrollStateChanged(view,AbsListView.OnScrollListener.SCROLL_STATE_FLING);
+        String comic=((LibraryStore.Entry)view.getItemAtPosition(1)).uri;
+        Object expected=cacheCover(comic);
+        view.getAdapter().getView(1,tile,view);
+        shadowOf(Looper.getMainLooper()).idle();
+        assertNull(cache.get(folder));
+        assertSame(expected,cache.get(comic));
+        assertSame(field(expected,"bitmap"),((android.graphics.drawable.BitmapDrawable)
+            ((ImageView)field(tile,"image")).getDrawable()).getBitmap());
+    }
     void assertMarked(String uri)throws Exception{
         int i=index(uri);assertTrue(i>=0);View row=grid().getAdapter().getView(i,null,grid());
         View box=(View)field(row,"choice");assertEquals(View.VISIBLE,box.getVisibility());assertTrue(((Checkable)box).isChecked());assertTrue(grid().isItemChecked(i));
