@@ -100,6 +100,12 @@ public final class Ui {
             final Paint p=new Paint(3);
             public void draw(Canvas original){Canvas canvas=original;canvas.save();canvas.translate(getBounds().left,getBounds().top);canvas.scale(getBounds().width()/24f,getBounds().height()/24f);p.setColor(INK);p.setStrokeWidth(1.6f);p.setStyle(Paint.Style.STROKE);p.setStrokeJoin(Paint.Join.ROUND);p.setStrokeCap(Paint.Cap.ROUND);Path path=new Path();
                 if(kind.equals("trash")){path.moveTo(6,8);path.lineTo(7,21);path.lineTo(18,21);path.lineTo(19,8);path.moveTo(4,6);path.lineTo(21,6);path.moveTo(9,6);path.lineTo(9,3);path.lineTo(16,3);path.lineTo(16,6);path.moveTo(10,10);path.lineTo(10,18);path.moveTo(15,10);path.lineTo(15,18);}
+                else if(kind.equals("image")){
+                    canvas.drawRoundRect(2.5f,3.5f,21.5f,20.5f,3,3,p);
+                    canvas.drawCircle(8,9,1.65f,p);
+                    path.moveTo(3,17.5f);path.lineTo(8,13);path.lineTo(11,15.5f);
+                    path.lineTo(15.5f,10.5f);path.lineTo(21,16);
+                }
                 else if(kind.equals("refresh")){
                     path.addArc(4,4,20,20,4,316);
                     path.moveTo(19,2);path.lineTo(19,7);path.lineTo(14,7);

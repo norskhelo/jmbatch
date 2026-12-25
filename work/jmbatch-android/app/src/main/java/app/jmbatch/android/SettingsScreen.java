@@ -40,6 +40,7 @@ final class SettingsScreen {
         detailSpace.leftMargin = Ui.dp(a, 8);
         storageActions.addView(button("详情", details), detailSpace);
         body.addView(storageActions);
+        OcrSettings.add(a,body,font);
         anchors[1]=section(body,"阅读",true);body.addView(label("阅读模式"));RadioGroup modes=choices(body,new String[]{"左右翻页","上下翻页","上下滚动"},store.settings.readingMode.equals("paged")?0:store.settings.readingMode.equals("vertical")?1:2);final boolean[] modeChanged={false};Ui.gap(body,12);body.addView(label("多章节观看模式"));RadioGroup chapters=choices(body,new String[]{"多章节合一","分章节观看"},store.settings.chapterViewMode-1);
         anchors[2]=section(body,"更新",true);LinearLayout update=(LinearLayout)anchors[2];TextView title=(TextView)update.getChildAt(0);title.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(a,rail>100?100:44),-2));Button updateButton=button("检查更新",updates::manualCheck);update.addView(updateButton);updates.bindSettingsButton(updateButton);View gap=new View(a);update.addView(gap,new LinearLayout.LayoutParams(Ui.dp(a,8),1));update.addView(button("更新日志",updates::showNotes));
         anchors[3]=section(body,"软件说明",true);body.addView(label("本软件主要为作者自用，维护与开发均由 AI 进行"));body.addView(label("详情请见："));TextView repo=label("github.com/norskhelo/jmbatch");repo.setTextColor(Ui.EMPHASIS);repo.setOnClickListener(v->a.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse("https://github.com/norskhelo/jmbatch"))));body.addView(repo);

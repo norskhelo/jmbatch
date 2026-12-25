@@ -53,6 +53,8 @@ public final class MainActivity extends Activity {
     private final Map<String,String> previousStates=new HashMap<>();
     private boolean selecting,libraryVisible;
     private AlertDialog addDialog;
+    private OcrImport ocr;
+    private RadioGroup addFormats;
     FrameLayout libraryHost(){return libraryHost;}
     void hideLibrary(){setFrontPage(false,true);render();}
     @Override public void onBackPressed(){if(settingsAnimation!=null)return;if(settingsPage!=null){closeSettings();return;}if(pageExchange!=null)return;if(libraryVisible){if(libraryScreen==null||!libraryScreen.back())hideLibrary();return;}if(selecting){exitSelection();return;}super.onBackPressed();}
@@ -137,6 +139,13 @@ public final class MainActivity extends Activity {
         libraryScreen=new LibraryScreen(this,store);libraryScreen.show(state==null?null:state.getBundle("library"));
         libraryVisible=state!=null&&state.getBoolean("libraryVisible",false);
         pages.post(()->{layoutPages();settlePages();});
+        if(state!=null && state.containsKey("ocrDraft")){
+            addDownload();
+            ids.setText(state.getString("ocrDraft",""));
+            RadioButton chosen=addFormats.findViewWithTag(state.getString("ocrFormat",""));
+            if(chosen!=null)addFormats.check(chosen.getId());
+            ocr.picking=true;
+        }
     }
 
     private android.graphics.drawable.Drawable pageBackground(){
@@ -222,10 +231,21 @@ public final class MainActivity extends Activity {
     }
     private void refreshPreview(){if(libraryScreen!=null)libraryScreen.refresh();}
     private void addDownload(){
-        LinearLayout body=column();ids=edit("请输入数字编号，多个编号请用空格隔开",false);ids.setTextSize(13);ids.setMinLines(1);ids.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE);body.addView(ids);Ui.gap(body,14);
+        LinearLayout body=column();
+        ids=edit("请输入编号，多个用空格隔开",false);
+        ids.setContentDescription("输入编号");
+        ids.setTextSize(13);ids.setMinLines(1);
+        ids.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        OcrImport current=new OcrImport(this,ids);
+        ocr=current;
+        body.addView(current.inputRow());
+        Ui.gap(body,14);
         RadioGroup formats=new RadioGroup(this);formats.setOrientation(RadioGroup.HORIZONTAL);String[] labels={"pdf","zip","文件夹"},values={"pdf","zip","images"};
+        addFormats=formats;
         for(int i=0;i<values.length;i++){RadioButton b=new RadioButton(this);b.setId(View.generateViewId());b.setText(labels[i]);b.setTextColor(INK);b.setButtonTintList(android.content.res.ColorStateList.valueOf(ACCENT));b.setTag(values[i]);formats.addView(b,new RadioGroup.LayoutParams(0,-2,1));if(values[i].equals(store.settings.format))formats.check(b.getId());}body.addView(formats);Ui.gap(body,18);
         addDialog=Ui.modal(this,body,false,40,10);Button accept=buttonAccent("添加",v->{String format=(String)formats.findViewById(formats.getCheckedRadioButtonId()).getTag();store.settings.format=format;save();if(addIds(ids.getText().toString())){inputFocus.finishEditing();addDialog.dismiss();PermissionAccess.requestDownloadNotifications(this);startForegroundService(new Intent(this,DownloadService.class).setAction(DownloadService.SELECTED));}});ActionRow addActions=Ui.pair(this,accept,button("返回",v->addDialog.dismiss()));body.addView(addActions);addDialog.show();
+        current.owner=addDialog;
+        addDialog.setOnDismissListener(d->{current.close();if(ocr==current)ocr=null;});
     }
     private void selectTask(Store.Task task){
         if(!selecting){
@@ -252,6 +272,11 @@ public final class MainActivity extends Activity {
     private void clickTask(Store.Task task){if(selecting){selectTask(task);return;}if(task.status.equals("running")||task.status.equals("resetting")){send(DownloadService.PAUSE_ONE,task.key);}else if(task.status.equals("failed")){retry(task);}else if(task.status.equals("done")){open(task,false);}else if(task.status.equals("paused")||task.status.equals("cancelled")){retry(task);}}
     @Override protected void onSaveInstanceState(Bundle state){
         super.onSaveInstanceState(state);state.putBoolean("libraryVisible",libraryVisible);if(libraryScreen!=null){Bundle library=libraryScreen.saveState();if(library!=null)state.putBundle("library",library);}
+        if(ocr!=null && ocr.picking && addDialog.isShowing()){
+            state.putString("ocrDraft",ids.getText().toString());
+            View checked=addFormats.findViewById(addFormats.getCheckedRadioButtonId());
+            if(checked!=null)state.putString("ocrFormat",(String)checked.getTag());
+        }
     }
 
     private void clearHistory(){removeRecords(null);}
@@ -510,7 +535,9 @@ public final class MainActivity extends Activity {
         try{startActivityForResult(intent,1);}catch(Exception error){showError("系统文件选择器不可用，可使用应用下载目录");}
     }
     protected void onActivityResult(int request,int result,Intent data){
-        super.onActivityResult(request,result,data);if(ExportScreen.onResult(request,result,data))return;if(request!=1||result!=RESULT_OK||data==null||data.getData()==null)return;
+        super.onActivityResult(request,result,data);
+        if(request==OcrImport.PICK){if(ocr!=null)ocr.onPicked(result,data);return;}
+        if(ExportScreen.onResult(request,result,data))return;if(request!=1||result!=RESULT_OK||data==null||data.getData()==null)return;
         try{
             Uri uri=data.getData();int flags=data.getFlags()&(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
             // Choosing our read-only system-browser root means the app's normal export folder.
@@ -583,7 +610,7 @@ public final class MainActivity extends Activity {
     }
     protected void onResume(){super.onResume();if(output!=null&&store!=null)output.setText(settingsPage!=null?OutputDirectory.display(this,store.settings.outputUri):store.settings.outputLabel);if(settingsScreen!=null)settingsScreen.refreshStorage();if(inputFocus!=null)inputFocus.prepareForResume();if(libraryScreen!=null)libraryScreen.resume();handler.removeCallbacks(refresh);refresh.run();}
     protected void onPause(){finishPageExchange();if(settingsAnimation!=null)settingsAnimation.end();if(inputFocus!=null)inputFocus.finishEditing();handler.removeCallbacks(refresh);if(chapterDialog!=null){chapterDialog.dismiss();chapterDialog=null;}save();super.onPause();}
-    protected void onDestroy(){if(libraryScreen!=null)libraryScreen.close();if(downloadCovers!=null)downloadCovers.close();for(Row row:rows.values())row.cover.remove();super.onDestroy();}
+    protected void onDestroy(){if(ocr!=null)ocr.close();if(addDialog!=null)addDialog.dismiss();if(libraryScreen!=null)libraryScreen.close();if(downloadCovers!=null)downloadCovers.close();for(Row row:rows.values())row.cover.remove();super.onDestroy();}
     private void save(){try{store.save();}catch(Exception error){store.note=error.getMessage();toast(store.note);}}
     private void showError(String message){Ui.alert(this).setTitle("无法完成操作").setMessage(message).setPositiveButton("确定",null).show();}
     private void toast(String message){Toast.makeText(this,message,Toast.LENGTH_LONG).show();}

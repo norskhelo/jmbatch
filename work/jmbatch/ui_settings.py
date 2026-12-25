@@ -218,6 +218,8 @@ def show(app):
     ttk.Button(storage_actions,text='清除缓存',command=lambda:show_cleanup(app,refresh_usage)).pack(side='left',padx=(0,8))
     details_button=ttk.Button(storage_actions,text='详情',command=open_details)
     details_button.pack(side='left')
+    from ocr_settings import add_settings
+    add_settings(body, app.home)
     def directory_changed(*_):
         refresh_path()
         refresh_usage()

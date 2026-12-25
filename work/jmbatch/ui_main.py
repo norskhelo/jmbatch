@@ -201,9 +201,12 @@ def back(app):
 
 
 def add_dialog(app):
-    window,body=modal(app.root,width=540)
-    body.configure(padding=(22,34,22,10))
-    entry=Input(body,multiline=True);entry.pack(fill='x',pady=(10,8));placeholder(entry,'请输入数字编号，多个编号请用空格隔开')
+    from ocr_ui import OcrImport
+    window,host=modal(app.root,width=540)
+    host.configure(padding=0)
+    body=ttk.Frame(host,padding=(22,34,22,10))
+    body.pack(fill='both',expand=True)
+    entry=OcrImport(app,body).entry
     row=ttk.Frame(body);row.pack(fill='x',pady=(18,18))
     for label,value in [('pdf','pdf'),('zip','zip'),('文件夹','images')]:ttk.Radiobutton(row,text=label,value=value,variable=app.format_var).pack(side='left',expand=True)
     def accept():

@@ -1,6 +1,7 @@
 import app.jmbatch.android.CacheCleanup;
 import java.io.*;
 import java.nio.file.*;
+import java.util.*;
 
 public class CacheCleanupTest {
     static int checks;
@@ -48,6 +49,42 @@ public class CacheCleanupTest {
         check(CacheCleanup.discard(cache,owner,r->{}).errors==0);check(!cache.exists());
         result=CacheCleanup.discard(new File(links,"work/task"),new File(links,"work"),r->{});
         check(result.errors>0);check(new File(links,"outside/keep.jpg").length()==8);
+        checkOrphans(new File(args[0],"old-work"),links);
         System.out.println("CacheCleanupTest: "+checks+" checks passed");
+    }
+    static void checkOrphans(File root,File links)throws Exception {
+        String pending=UUID.randomUUID().toString();
+        File resume=put(new File(root,pending),"images/0001/00001.jpg");
+        File other=put(root,"other/images/0001/00001.jpg");
+        File invalid=put(root,"------------------------------------/completed.json");
+        File old=new File(root,UUID.randomUUID().toString());
+        File unrecognized=put(old,"book.zip");
+        File nonFile=put(old,"export.partial.pdf/notes.txt");
+        put(old,"chapters/100.bin");put(old,"images/0001/00001.jpg");
+        put(old,"album-stage/001.jpg");put(old,"completed.json");put(old,"completed.json.tmp");
+        put(old,"export.partial.zip");
+        File emptyAfter=new File(root,UUID.randomUUID().toString());
+        for(int i=0;i<205;i++)put(emptyAfter,"images/0001/"+i+".jpg");
+        final int[] progress={0};
+        Set<String> queued=Collections.singleton(pending);
+        CacheCleanup.Result result=CacheCleanup.cleanOrphans(root,queued,r->progress[0]++);
+        check(result.files==211);check(result.bytes==633);check(result.errors==0);
+        check(progress[0]>=3);check(!emptyAfter.exists());
+        check(resume.isFile());check(other.isFile());check(invalid.isFile());check(unrecognized.isFile());check(nonFile.isFile());
+        check(CacheCleanup.cleanOrphans(root,queued,r->{}).files==0);
+        File absent=new File(root,"absent");
+        check(CacheCleanup.cleanOrphans(absent,queued,r->{}).errors==0);check(!absent.exists());
+        Path linkedWork=new File(links,"work").toPath().toRealPath();
+        Path task=linkedWork.resolve("task").toRealPath();
+        Path guarded=linkedWork.resolve(UUID.randomUUID().toString());
+        check(task.getParent().equals(linkedWork)&&guarded.getParent().equals(linkedWork));
+        // The existing fixture's images and album-stage are junctions into outside.
+        Files.move(task,guarded);
+        try{
+            result=CacheCleanup.cleanOrphans(linkedWork.toFile(),queued,r->{});
+            check(result.files==0);check(result.errors>=2);
+            check(new File(links,"outside/keep.jpg").length()==8);
+            check(CacheCleanup.cleanOrphans(guarded.resolve("images").toFile(),queued,r->{}).errors>0);
+        }finally{Files.move(guarded,task);}
     }
 }

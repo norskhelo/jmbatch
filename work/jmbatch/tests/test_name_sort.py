@@ -15,9 +15,16 @@ class NameSortTest(TestCase):
     def test_homophones_compare_later_characters_and_ties_are_stable(self):
         self.assertEqual(sorted(['安白', '鞍阿', '安阿'], key=name_key), ['鞍阿', '安阿', '安白'])
 
+    def test_each_number_is_compared_by_value_before_continuing(self):
+        titles = ['第10卷第1话', '第2卷第20话', '第02卷第3话', '第2卷第３话', '第2卷第2话']
+        self.assertEqual(sorted(titles, key=name_key),
+                         ['第2卷第2话', '第02卷第3话', '第2卷第３话', '第2卷第20话', '第10卷第1话'])
+        self.assertEqual(name_key('卷000'), name_key('卷0'))
+        self.assertLess(name_key('9' * 5000), name_key('1' + '0' * 5000))
+
     def test_digits_case_punctuation_empty_and_supplementary_characters(self):
         self.assertEqual(sorted(['A2', 'a10', 'A1', 'a', '[安]', '', '安'], key=name_key),
-                         ['', '[安]', 'a', 'A1', 'a10', 'A2', '安'])
+                         ['', '[安]', 'a', 'A1', 'A2', 'a10', '安'])
         self.assertEqual(name_key('𠀀阿'), ('he', 'a'))
         self.assertEqual(name_key('𠮷阿'), ('𠮷', 'a'))  # Unmapped characters are preserved.
         self.assertLess(name_key('\ue000'), name_key('😀'))

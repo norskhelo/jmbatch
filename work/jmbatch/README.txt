@@ -1,6 +1,11 @@
-JM Batch 1.1.3 — Windows 使用说明
+JM Batch 1.1.4 — Windows 使用说明
 
 下载页右下角的「＋」悬浮在列表上方。滚动到底可查看最后一条任务。长按任务进入多选，退出后「＋」恢复。 右键点击任务可以查看任务信息或打开保存目录。
+
+图片识别
+点「＋」后，在编号输入框右边点图片图标，选择一张或多张截图。点「开始识别」才会上传所选图片，请先检查图片中是否含有敏感信息。默认使用 UAPI 访客免费额度，无需配置密钥。
+如需备用服务，在「设置 → 下载」的「图片识别」一栏填写 DeepSeek API Key，保存并勾选「启用 DeepSeek 备用」。启用后遇到 UAPI 限流、额度用尽或服务异常时，图片会自动发送至 DeepSeek，按该账户计费。正常返回但没有编号时不会改用备用。密钥由当前 Windows 用户账户加密保存，可在原处停用、替换或移除。
+编号按首次出现顺序去重，每行一个，默认全选。点勾选框可排除编号，点数字可以对照原图修改。部分数字来自同一句中分散的片段，请留意错位和漏位。点「导入」追加到已有输入，确认格式后点「添加」才会下载。
 
 下载和重连时进度条为深灰色，暂停和完成时为浅灰色。下载失败时显示红色提示。
 
@@ -14,7 +19,7 @@ JM Batch 1.1.3 — Windows 使用说明
 收藏夹拼图和单本封面等宽等高，名称在圆角框下方居中，过长时会滚动。无可用封面时显示文件夹图标。
 收藏夹拼图和漫画封面共用本地缓存。快速滚动时直接显示内存中已有的封面，停下后仅补当前屏幕缺少的封面。
 收藏夹名称下方显示文件夹图标和漫画总册数，搜索和星标筛选不影响总册数。
-漫画库切换排序方式时默认使用正序 ↑。时间由新到旧，总页数和章节数由多到少，名称和序号按升序排列。再点当前项可切换为倒序 ↓。收藏夹的总页数为夹内所有漫画的页数之和。旧漫画缺少的页数会在后台统计，完成后自动刷新。收藏星位于封面左上角。
+漫画库切换排序方式时默认使用正序 ↑。按名称排序时，书名和收藏夹名称中的连续数字按数值从小到大排列，例如第2卷、第3卷、第20卷、第21卷。序号由小到大，时间由新到旧，总页数和章节数由多到少。再点当前项可切换为倒序 ↓。收藏夹的总页数为夹内所有漫画的页数之和。旧漫画缺少的页数会在后台统计，完成后自动刷新。收藏星位于封面左上角。
 阅读器在正在阅读的章节右侧用灰色小字标注「当前」，跳转窗口的书签列表上方新增「已存书签」标题。
 统一弹窗里的按钮样式。「关闭」「取消」等操作使用浅色圆角按钮，确认操作使用灰底白字。
 Windows 的提示框、确认框和收藏夹重命名窗口改用中文按钮。系统文件选择和权限窗口保持原样。
@@ -30,10 +35,10 @@ Windows 的提示框、确认框和收藏夹重命名窗口改用中文按钮。
 5. Windows 完整解压 ZIP 后运行 JMBatch.exe；Android 覆盖安装 APK，保留设置、队列和收藏。Android 卸载应用可能删除应用目录中的图片，请事先备份。
 
 安装包下载（2026-12-19）
-GitHub：https://github.com/norskhelo/jmbatch/releases/download/release-1.1.3-1.1.3/JMBatch-1.1.3-Windows-x64.zip
-国内镜像 1：https://ghfast.top/https://github.com/norskhelo/jmbatch/releases/download/release-1.1.3-1.1.3/JMBatch-1.1.3-Windows-x64.zip
-国内镜像 2：https://gh-proxy.com/https://github.com/norskhelo/jmbatch/releases/download/release-1.1.3-1.1.3/JMBatch-1.1.3-Windows-x64.zip
-SHA-256：https://github.com/norskhelo/jmbatch/releases/download/release-1.1.3-1.1.3/SHA256-release-1.1.3-1.1.3.txt
+GitHub：https://github.com/norskhelo/jmbatch/releases/download/release-1.1.4-1.1.4/JMBatch-1.1.4-Windows-x64.zip
+国内镜像 1：https://ghfast.top/https://github.com/norskhelo/jmbatch/releases/download/release-1.1.4-1.1.4/JMBatch-1.1.4-Windows-x64.zip
+国内镜像 2：https://gh-proxy.com/https://github.com/norskhelo/jmbatch/releases/download/release-1.1.4-1.1.4/JMBatch-1.1.4-Windows-x64.zip
+SHA-256：https://github.com/norskhelo/jmbatch/releases/download/release-1.1.4-1.1.4/SHA256-release-1.1.4-1.1.4.txt
 发布列表：https://github.com/norskhelo/jmbatch/releases
 镜像转发 GitHub 附件，无需单独上传；可用性随缓存和网络变化。应用内更新仓库为 norskhelo/jmbatch。
 

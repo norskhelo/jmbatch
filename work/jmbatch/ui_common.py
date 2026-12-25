@@ -71,6 +71,8 @@ def install_styles(root):
                     draw.ellipse((18, 18, 53, 53), fill=ACCENT)
             icons.append(ImageTk.PhotoImage(image.resize((20, 18), Image.Resampling.LANCZOS), master=root))
         root._button_surfaces.extend(icons)
+        if name == 'TCheckbutton':
+            root._check_icons = icons
         indicator = name + '.mark'
         style.element_create(indicator, 'image', icons[0], ('selected', icons[1]))
         base = name[1:]
@@ -122,8 +124,9 @@ class Panel(tk.Canvas):
 
 class Input(tk.Canvas):
     """The concept's lightly filled rounded input, with a native editable interior."""
-    def __init__(self,parent,textvariable=None,multiline=False,height=None,**kwargs):
+    def __init__(self,parent,textvariable=None,multiline=False,height=None,max_lines=None,**kwargs):
         self.multiline=multiline
+        self.max_lines=max_lines
         self.base_height=control_height(parent)
         super().__init__(parent,height=height or self.base_height,highlightthickness=0,bg='white',**kwargs)
         options=dict(bg=BG,fg=INK,relief='flat',bd=0,highlightthickness=0,font=CONTROL_FONT)
@@ -148,6 +151,7 @@ class Input(tk.Canvas):
         if not self.winfo_exists():return
         count=self.editor.count('1.0','end-1c','displaylines')
         lines=(count[0] if count else 0)+1
+        if self.max_lines:lines=min(lines,self.max_lines)
         line_height=tkfont.Font(root=self,font=self.editor.cget('font')).metrics('linespace')
         height=self.base_height+(lines-1)*line_height
         if int(self.cget('height'))!=height:
@@ -265,6 +269,10 @@ def icon_button(parent, kind, text='', command=None, font=BUTTON_FONT, icon_rati
     if kind=='trash':
         d.line((18,24,22,62,53,62,57,24),fill=c,width=5);d.line((12,20,62,20),fill=c,width=5);d.line((28,20,28,11,46,11,46,20),fill=c,width=5)
         d.line((31,31,31,53),fill=c,width=4);d.line((43,31,43,53),fill=c,width=4)
+    elif kind=='image':
+        d.rounded_rectangle((6,10,66,62),radius=8,outline=c,width=5)
+        d.ellipse((17,19,29,31),outline=c,width=4)
+        d.line((8,51,24,36,32,43,45,29,64,48),fill=c,width=5,joint='curve')
     elif kind=='refresh':
         d.arc((10,10,62,62),start=4,end=320,fill=c,width=5)
         d.line((56,6,56,22,40,22),fill=c,width=5)

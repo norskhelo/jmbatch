@@ -51,6 +51,8 @@ public final class Store {
     public volatile String cleanupNotice = "";
     public volatile String galleryNotice = "";
     private final AtomicFile file;
+    private boolean queueReadFailed;
+    boolean canIdentifyOrphans() { return !queueReadFailed; }
 
     public static final class Settings {
         public String outputUri = "", outputLabel = "应用下载目录", format = "images";
@@ -144,13 +146,15 @@ public final class Store {
 
     private Store(Context context) {
         this.context = context; file = new AtomicFile(new File(context.getFilesDir(), "queue.json"));
-        if (!file.getBaseFile().exists()) return;
+        // AtomicFile can restore the previous queue after an interrupted write.
+        if (!file.getBaseFile().exists() && !new File(context.getFilesDir(), "queue.json.bak").exists()) return;
         try (InputStream input = file.openRead()) {
             ByteArrayOutputStream buffer = new ByteArrayOutputStream(); Core.copy(input, buffer);
             JSONObject root = new JSONObject(buffer.toString("UTF-8")); settings = new Settings(root.getJSONObject("settings"));
             cleanupNotice = root.optString("cleanupNotice");
             JSONArray list = root.getJSONArray("tasks"); for (int i = 0; i < list.length(); i++) tasks.add(new Task(list.getJSONObject(i)));
         } catch (Exception error) {
+            queueReadFailed = true;
             tasks.clear(); settings = new Settings();
             File backup = new File(context.getFilesDir(), "queue-unreadable-" + System.currentTimeMillis() + ".json");
             if (file.getBaseFile().renameTo(backup)) note = "旧队列损坏，已保存备份。"; else note = "旧队列无法读取。";

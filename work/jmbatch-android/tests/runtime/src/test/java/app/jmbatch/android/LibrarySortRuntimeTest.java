@@ -123,7 +123,38 @@ public class LibrarySortRuntimeTest {
         assertTrue(NameSort.compare(NameSort.key("\ue000"),NameSort.key("😀"))<0);
         names=new ArrayList<>(Arrays.asList("A2","a10","A1","a","[安]","","安"));
         names.sort((a,b)->NameSort.compare(NameSort.key(a),NameSort.key(b)));
-        assertEquals(Arrays.asList("","[安]","a","A1","a10","A2","安"),names);
+        assertEquals(Arrays.asList("","[安]","a","A1","A2","a10","安"),names);
+    }
+    @Test public void nameComparesEachNumberByValueBeforeContinuing() {
+        List<String> names=new ArrayList<>(Arrays.asList("第10卷第1话","第2卷第20话","第02卷第3话","第2卷第３话","第2卷第2话"));
+        names.sort((a,b)->NameSort.compare(NameSort.key(a),NameSort.key(b)));
+        assertEquals(Arrays.asList("第2卷第2话","第02卷第3话","第2卷第３话","第2卷第20话","第10卷第1话"),names);
+        assertEquals(0,NameSort.compare(NameSort.key("卷000"),NameSort.key("卷0")));
+        assertTrue(NameSort.compare(NameSort.key("99999999999999999999"),NameSort.key("100000000000000000000"))<0);
+    }
+    @Test public void nameNumbersReverseWithinGroupsOnly()throws Exception {
+        library.createCollection("夹20");library.createCollection("夹2");
+        book("星21",true,1,"");book("星3",true,1,"");
+        for(String title:new String[]{"20","3","2","21"})book(title,false,1,"");
+        library.importFound(comics);
+        controller=Robolectric.buildActivity(Activity.class);Activity activity=controller.get();activity.setTheme(android.R.style.Theme_Material_Light_NoActionBar);controller.setup();
+        screen=new LibraryScreen(activity,Store.get(activity));screen.show();settle();
+        List<String> ascending=Arrays.asList("夹2","夹20","星3","星21","2","3","20","21");
+        List<String> descending=Arrays.asList("夹20","夹2","星21","星3","21","20","3","2");
+        for(int i=0;i<3;i++){
+            @SuppressWarnings("unchecked") List<LibraryStore.Entry> entries=(List<LibraryStore.Entry>)field(screen,"entries");
+            assertEquals(i==1?descending:ascending,titles(entries));
+            if(i==2)break;
+            ((Button)field(screen,"sortButton")).performClick();PopupMenu popup=ShadowPopupMenu.getLatestPopupMenu();
+            assertEquals(i==0?"名称  ↑":"名称  ↓",popup.getMenu().getItem(0).getTitle().toString());
+            shadowOf(popup).getOnMenuItemClickListener().onMenuItemClick(popup.getMenu().getItem(0));popup.dismiss();settle();
+        }
+    }
+    @Test public void otherSortModesKeepTheirExistingTitleTiebreaker()throws Exception {
+        for(String title:new String[]{"卷2","卷10"})
+            comics.add(new LibraryStore.Entry("1",title,"content://unavailable/"+title,"","","zip",false));
+        for(String mode:new String[]{"time","pages","chapters","number"})
+            assertEquals(mode,Arrays.asList("卷10","卷2"),titles(LibrarySort.sorted(context,comics,mode)));
     }
     @Test public void pinyinSortsAllGroupsAndBreaksMetadataTies()throws Exception {
         library.createCollection("白安");library.createCollection("安阿");

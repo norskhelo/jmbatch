@@ -30,6 +30,21 @@ class LibrarySortTest(TestCase):
         self.assertEqual(self.keys(), ['folder-a', 'folder-z', 'fav-c', 'normal-a', 'normal-b', 'fav-z'])
         self.assertEqual(self.items[0][0], 'normal-b')  # Input order is not mutated.
 
+    def test_name_numbers_reverse_within_groups_only(self):
+        self.items = [(title, dict(title=title, favorite=title.startswith('星'),
+                                   format='collection' if title.startswith('夹') else 'images'))
+                      for title in ['20', '星21', '夹20', '3', '2', '星3', '21', '夹2']]
+        self.assertEqual(self.keys(), ['夹2', '夹20', '星3', '星21', '2', '3', '20', '21'])
+        self.view.sort_descending = True
+        self.assertEqual(self.keys(), ['夹20', '夹2', '星21', '星3', '21', '20', '3', '2'])
+
+    def test_other_sort_modes_keep_their_existing_title_tiebreaker(self):
+        self.items = [(title, dict(title=title, id='1')) for title in ['卷2', '卷10']]
+        self.view.library.entries = dict(self.items)
+        for mode in ('time', 'pages', 'chapters', 'number'):
+            self.view.sort_mode = mode
+            self.assertEqual(self.keys(), ['卷10', '卷2'], mode)
+
     def test_numeric_modes_include_favorites_and_every_folder_member(self):
         self.view.sort_facts = {'normal-a': 5, 'normal-b': 2, 'fav-c': 8, 'fav-z': 4}
         for i in range(5):

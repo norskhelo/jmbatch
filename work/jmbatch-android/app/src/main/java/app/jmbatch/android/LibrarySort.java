@@ -28,10 +28,11 @@ final class LibrarySort {
             facts.putAll(folders);
         }
         Map<LibraryStore.Entry,String[]> names=new IdentityHashMap<>();
-        for(LibraryStore.Entry e:source)names.put(e,NameSort.key(e.title));
+        boolean byName=mode.equals("name");
+        for(LibraryStore.Entry e:source)names.put(e,NameSort.key(e.title,byName));
         Comparator<LibraryStore.Entry> title=(a,b)->NameSort.compare(names.get(a),names.get(b));
         Comparator<LibraryStore.Entry> within;
-        if(mode.equals("name")){
+        if(byName){
             within=reverseOrder?title.reversed():title;
         }else if(mode.equals("number")){
             Map<LibraryStore.Entry,String> numbers=new IdentityHashMap<>();

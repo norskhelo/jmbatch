@@ -2,6 +2,6 @@ plugins { id 'com.android.application' }
 android {
     namespace 'app.jmbatch.android'
     compileSdk 35
-    defaultConfig { applicationId 'app.jmbatch.android'; minSdk 26; targetSdk 34; versionCode 10103; versionName '1.1.3' }
+    defaultConfig { applicationId 'app.jmbatch.android'; minSdk 26; targetSdk 34; versionCode 10104; versionName '1.1.4' }
     compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
 }

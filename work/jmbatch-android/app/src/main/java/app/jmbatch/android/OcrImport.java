@@ -1,0 +1,209 @@
+package app.jmbatch.android;
+
+import android.app.*;
+import android.content.*;
+import android.net.Uri;
+import android.view.*;
+import android.widget.*;
+import java.io.IOException;
+import java.util.*;
+
+/** A short-lived import session owned by one Add dialog. */
+final class OcrImport {
+    static final int PICK=7142;
+    private final Activity a;
+    private final EditText input;
+    AlertDialog owner;
+    private AlertDialog overlay;
+    private OcrReview review;
+    private OcrClient running;
+    private Thread worker;
+    private boolean closed;
+    boolean picking;
+
+    OcrImport(Activity a,EditText input) { this.a=a; this.input=input; }
+
+    View inputRow() {
+        LinearLayout row=new LinearLayout(a);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        // Let small edits grow as before, but keep the actions visible after large imports.
+        ScrollView box=new ScrollView(a) {
+            @Override protected void onMeasure(int w,int h) {
+                int cap=getResources().getDisplayMetrics().heightPixels/4;
+                if(MeasureSpec.getMode(h)!=MeasureSpec.UNSPECIFIED) cap=Math.min(cap,MeasureSpec.getSize(h));
+                super.onMeasure(w,MeasureSpec.makeMeasureSpec(cap,MeasureSpec.AT_MOST));
+            }
+        };
+        // Keep the outline stationary when the user scrolls a long list of IDs.
+        box.setBackground(Ui.shape(a,Ui.BG,8,true));
+        box.setClipToOutline(true);
+        input.setBackground(null);
+        box.addView(input);
+        row.addView(box,new LinearLayout.LayoutParams(0,-2,1));
+        ImageButton pick=new ImageButton(a);
+        pick.setImageDrawable(Ui.icon(a,"image"));
+        pick.setScaleType(ImageView.ScaleType.CENTER);
+        pick.setBackground(Ui.actionBackground(a));
+        pick.setOnClickListener(v->select());
+        pick.setContentDescription("从图片识别编号");
+        pick.setTooltipText("从图片识别编号");
+        int size=Ui.controlHeight(input);
+        int inset=Math.max(0,(size-Ui.dp(a,20))/2);
+        pick.setPadding(inset,inset,inset,inset);
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(size,size);
+        p.leftMargin=Ui.dp(a,8);
+        row.addView(pick,p);
+        row.setMinimumHeight(Ui.dp(a,44));
+        row.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+            android.graphics.Rect hit=new android.graphics.Rect();
+            pick.getHitRect(hit);
+            int extra=Math.max(0,(Ui.dp(a,44)-hit.height())/2);
+            hit.inset(-Math.min(extra,Ui.dp(a,8)),-extra);
+            row.setTouchDelegate(new TouchDelegate(hit,pick));
+        });
+        return row;
+    }
+
+    private void select() {
+        if(picking || closed || running!=null) return;
+        Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("image/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        picking=true;
+        try { a.startActivityForResult(pick,PICK); }
+        catch(ActivityNotFoundException | SecurityException e) {
+            picking=false;
+            message("无法打开图片选择器");
+        }
+    }
+
+    void onPicked(int result, Intent data) {
+        if(!picking || closed) return;
+        picking=false;
+        if(result!=Activity.RESULT_OK || data==null) return;
+        Set<Uri> selected=new LinkedHashSet<>();
+        ClipData clip=data.getClipData();
+        if(clip!=null) for(int i=0;i<clip.getItemCount();i++) selected.add(clip.getItemAt(i).getUri());
+        if(data.getData()!=null) selected.add(data.getData());
+        selected.removeIf(u->u==null || !"content".equals(u.getScheme()));
+        if(selected.isEmpty()) { message("未读取到图片，请重新选择"); return; }
+
+        OcrKey key=new OcrKey(a);
+        boolean backup=key.enabled();
+        LinearLayout body=Ui.column(a);
+        body.addView(Ui.heading(a,"识别 "+selected.size()+" 张图片"));
+        body.addView(OcrSettings.note(a,"将所选图片上传至 UAPI，使用访客免费额度。请确认图片中没有敏感信息。"));
+        if(backup) {
+            Ui.gap(body,10);
+            body.addView(OcrSettings.note(a,"UAPI 不可用时将自动发送至 DeepSeek，按你的账户计费。"));
+        }
+        Ui.gap(body,20);
+        ScrollView scroll=new ScrollView(a);
+        scroll.addView(body);
+        AlertDialog confirm=Ui.modal(a,scroll,false,10,18);
+        Button start=Ui.button(a,"开始识别",()->{
+            confirm.dismiss();
+            start(new ArrayList<>(selected),new OcrClient(backup?key::read:null));
+        });
+        Ui.primary(start);
+        body.addView(Ui.pair(a,start,Ui.button(a,"取消",confirm::dismiss)));
+        present(confirm);
+    }
+
+    private void present(AlertDialog d) {
+        if(owner!=null) owner.hide();
+        overlay=d;
+        d.setOnDismissListener(ignored->{
+            if(overlay!=d) return;
+            overlay=null;
+            if(review!=null && review.dialog==d) review=null;
+            if(!closed && owner!=null && !a.isFinishing() && !a.isDestroyed()) owner.show();
+        });
+        d.show();
+    }
+
+    void start(List<Uri> images,OcrClient client) {
+        if(closed || running!=null) return;
+        running=client;
+        LinearLayout body=Ui.column(a);
+        body.addView(Ui.heading(a,"正在识别编号"));
+        TextView status=OcrSettings.note(a,"正在读取图片…");
+        body.addView(status);
+        Ui.gap(body,12);
+        ProgressBar progress=new ProgressBar(a,null,android.R.attr.progressBarStyleHorizontal);
+        progress.setMax(images.size());
+        progress.setIndeterminate(images.size()==1);
+        Ui.tintProgress(progress,Ui.EMPHASIS);
+        body.addView(progress);
+        Ui.gap(body,16);
+        AlertDialog d=Ui.modal(a,body,false,10,18);
+        body.addView(Ui.pair(a,Ui.button(a,"取消",d::cancel)));
+        d.setOnCancelListener(ignored->cancel());
+        d.setCanceledOnTouchOutside(false);
+        present(d);
+        worker=new Thread(()->{
+            OcrReview.Batch batch=new OcrReview.Batch();
+            for(int i=0;i<images.size();i++) {
+                if(Thread.currentThread().isInterrupted()) return;
+                final int index=i+1;
+                Uri uri=images.get(i);
+                try {
+                    if(i>0) Thread.sleep(1500);
+                    OcrImage image=OcrImage.read(a.getContentResolver(),uri);
+                    OcrClient.Result result=client.recognize(image,provider->a.runOnUiThread(()->{
+                        if(running==client) status.setText(provider+"  ·  第 "+index+" / "+images.size()+" 张");
+                    }));
+                    batch.add(index,uri,result);
+                } catch(InterruptedException e) { return; }
+                catch(OcrClient.Failure e) { batch.problem(index,e.getMessage()); }
+                catch(IOException | RuntimeException | OutOfMemoryError e) {
+                    batch.problem(index,"无法处理图片，请裁剪或更换图片");
+                }
+                a.runOnUiThread(()->{if(running==client) progress.setProgress(index);});
+            }
+            a.runOnUiThread(()->{
+                if(running!=client || closed || a.isFinishing() || a.isDestroyed()) return;
+                running=null; worker=null;
+                d.dismiss();
+                if(batch.items.isEmpty()) {
+                    String problem=batch.problems.isEmpty()?"没有找到编号，请裁剪图片或手动输入":batch.problems.get(0);
+                    if(batch.problems.size()>1) problem+="\n共 "+batch.problems.size()+" 张未提取到编号";
+                    if(!new OcrKey(a).enabled() && problem.contains("UAPI"))
+                        problem+="\n可在「设置 → 下载 → 图片识别」配置 DeepSeek 备用。";
+                    message(problem);
+                } else {
+                    review=new OcrReview(a,input,batch);
+                    present(review.dialog);
+                    if(!batch.problems.isEmpty()) {
+                        String notice=batch.problems.size()==1 ? batch.problems.get(0)
+                                : batch.problems.size()+" 张图片未完整识别，已保留其余结果";
+                        Ui.notice(a,notice);
+                    }
+                }
+            });
+        },"OCR-import");
+        worker.start();
+    }
+
+    private void message(String value) {
+        LinearLayout body=Ui.column(a);
+        body.addView(Ui.text(a,value,15));
+        Ui.gap(body,16);
+        AlertDialog dialog=Ui.modal(a,body,false);
+        body.addView(Ui.pair(a,Ui.button(a,"返回",dialog::dismiss)));
+        present(dialog);
+    }
+
+    private void cancel() {
+        if(worker!=null) worker.interrupt();
+        if(running!=null) running.cancel();
+        worker=null; running=null;
+    }
+
+    void close() {
+        closed=true;
+        cancel();
+        if(overlay!=null) overlay.dismiss();
+        if(review!=null) review.close();
+    }
+}

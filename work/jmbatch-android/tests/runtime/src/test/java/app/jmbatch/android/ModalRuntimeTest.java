@@ -73,7 +73,13 @@ public class ModalRuntimeTest {
     }
     @Test public void downloadIsPositionedBeforeQueuedShowCallback()throws Exception {
         openDownload();assertStableAfterCallbacks();
-        EditText ids=(EditText)field(activity,"ids");View panel=(View)ids.getParent().getParent();
+        EditText ids=(EditText)field(activity,"ids");
+        assertTrue(ids.getParent() instanceof ScrollView);
+        ViewGroup row=(ViewGroup)ids.getParent().getParent();
+        assertSame(ids.getParent(),row.getChildAt(0));
+        assertTrue(row.getChildAt(1) instanceof ImageButton);
+        assertEquals("从图片识别编号",row.getChildAt(1).getContentDescription());
+        View panel=(View)row.getParent().getParent();
         assertEquals(Ui.dp(activity,40),panel.getPaddingTop());assertEquals(Ui.dp(activity,10),panel.getPaddingBottom());
         assertTrue(ids.isFocusable());
         ids.setText("123456\n234567\n345678");shadowOf(Looper.getMainLooper()).idle();

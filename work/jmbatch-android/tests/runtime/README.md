@@ -1,5 +1,15 @@
 # Android framework regression tests
 
+OcrRuntimeTest exercises the anonymous UAPI request, optional DeepSeek fallback,
+image picker, cancellation, error handling, coordinate filtering and ID import on
+Android 10 and 15. It uses in-memory HTTP responses without any real API key,
+network access or personal images. Select it with `--tests OcrRuntimeTest`.
+
+CacheCleanupRuntimeTest covers both global cleanup buttons with an empty list
+and 3.1 GB of sparse historical cache, live and paused tasks, retry inputs,
+saved files, single-task isolation, queue recovery and repeated cleanup.
+Run the offline helper below with `--tests CacheCleanupRuntimeTest`.
+
 PageInputRuntimeTest dispatches touch and mouse events through MainActivity's
 overlapping pages on Android 10/15. It checks blank-area taps, holds, drags,
 mouse-wheel isolation, hidden-page focus, header switching, active buttons and

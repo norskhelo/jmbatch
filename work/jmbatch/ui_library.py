@@ -129,8 +129,9 @@ def sorted_items(view,items):
         return 0 if item.get('format') == 'collection' else 1 if item.get('favorite') else 2
 
     # Stable passes reverse only the active field, never the category order or title tie-breaker.
-    ordered = sorted(items, key=lambda pair: name_key(pair[1]['title']),
-                     reverse=reverse_order and view.sort_mode == 'name')
+    by_name = view.sort_mode == 'name'
+    ordered = sorted(items, key=lambda pair: name_key(pair[1]['title'], numeric=by_name),
+                     reverse=reverse_order and by_name)
     if view.sort_mode == 'number':
         numbers = {key: number_key(item.get('id') if item.get('format') != 'collection' else None)
                    for key, item in ordered}
