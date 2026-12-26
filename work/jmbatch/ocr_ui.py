@@ -12,15 +12,16 @@ from tkinter import filedialog, ttk
 from PIL import ImageTk
 
 import ocr_client
+from image_region import RegionPicker
 from ocr_key import OcrKey
 from ocr_numbers import Hit, additions, existing_ids
-from ui_common import (CONTROL_FONT, EMPHASIS, INK, MUTED, Input, actions, icon_button,
+from ui_common import (CONTROL_FONT, EMPHASIS, MUTED, Input, actions, icon_button,
                        placeholder)
 
 
 @dataclass
 class Row:
-    path: Path
+    path: Path | ocr_client.Selection
     hit: Hit
     code: str
     checked: bool = True
@@ -78,8 +79,9 @@ class OcrImport:
         self.rows = []
         row = ttk.Frame(main)
         row.pack(fill='x', pady=(10, 8))
-        pick = icon_button(row, 'image', command=self.pick, font=CONTROL_FONT, icon_ratio=.62)
-        pick.pack(side='right', anchor='n', padx=(8, 0))
+        self.image_button = icon_button(row, 'image', command=self.choose_mode, font=CONTROL_FONT, icon_ratio=.62)
+        self.image_button.pack(side='right', anchor='n', padx=(8, 0))
+        self.mode_menu = None
         self.entry = Input(row, multiline=True, max_lines=8, width=120)
         self.entry.pack(side='left', fill='x', expand=True)
         placeholder(self.entry, '请输入数字编号，多个编号请用空格隔开')
@@ -123,25 +125,19 @@ class OcrImport:
         self.rows = []
         self.entry.focus_set()
 
+    def choose_mode(self):
+        from image_search_ui import choose_mode
+        choose_mode(self)
+
     def pick(self):
         files = filedialog.askopenfilenames(parent=self.window, title='从图片识别编号',
                                             filetypes=[('图片', '*.jpg *.jpeg *.png *.webp *.bmp *.gif *.tif *.tiff')])
         if not files:
             return
         paths = list(dict.fromkeys(map(Path, files)))
-        key = OcrKey(self.app.home)
-        page = self._new_page()
-        header = ttk.Frame(page)
-        header.pack(fill='x')
-        _heading(header, f'识别 {len(paths)} 张图片')
-        text = '图片将上传至 UAPI，使用访客免费额度。\n请确认图片中没有敏感信息。'
-        if key.enabled:
-            text += '\nUAPI 不可用时会自动发送至 DeepSeek，\n按你的账户计费。'
-        ttk.Label(page, text=text, justify='left', wraplength=390, foreground=EMPHASIS).pack(
-            fill='x', pady=(12, 0))
-        actions(page, '开始识别', '取消', lambda: self._start(paths, key), self._return)
+        RegionPicker(self, paths, self._start)
 
-    def _start(self, paths, key):
+    def _start(self, paths):
         page = self._new_page()
         header = ttk.Frame(page)
         header.pack(fill='x')
@@ -151,6 +147,7 @@ class OcrImport:
         bar = ttk.Progressbar(page, maximum=len(paths))
         bar.pack(fill='x')
         ttk.Button(page, text='取消', command=self._return).pack(pady=(18, 0))
+        key = OcrKey(self.app.home)
         self.client = ocr_client.Client(key.read if key.enabled else None)
         events = queue.SimpleQueue()
 

@@ -38,9 +38,17 @@ class Upload:
     height: int
 
 
+@dataclass(frozen=True)
+class Selection:
+    path: object
+    size: tuple[int, int]
+    box: tuple[int, int, int, int]
+
+
 def _pixels(path):
+    selection = path if isinstance(path, Selection) else None
     try:
-        with Image.open(path, formats=FORMATS) as source:
+        with Image.open(selection.path if selection else path, formats=FORMATS) as source:
             w, h = source.size
             if w * h > 50_000_000:
                 raise Failure('图片太大，请裁剪后重试')
@@ -48,6 +56,12 @@ def _pixels(path):
             if factor > 1:
                 source.thumbnail((max(1, int(w / factor)), max(1, int(h / factor))))
             image = ImageOps.exif_transpose(source)
+            if selection:
+                left, top, right, bottom = selection.box
+                if (image.size != selection.size or not 0 <= left < right <= image.width
+                        or not 0 <= top < bottom <= image.height):
+                    raise Failure('图片或选区已变化，请重新选图')
+                image = image.crop(selection.box)
             if image.has_transparency_data:
                 rgba = image.convert('RGBA')
                 image = Image.new('RGB', rgba.size, 'white')

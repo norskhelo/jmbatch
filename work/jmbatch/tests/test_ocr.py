@@ -13,6 +13,7 @@ import requests
 import ocr_numbers as numbers
 from ocr_client import Client, UAPI, DEEPSEEK, Cancelled, Failure, Upload, prepare, preview
 from ocr_key import OcrKey
+from ocr_ui import OcrImport
 from core import Settings
 
 
@@ -87,6 +88,62 @@ class Numbers(unittest.TestCase):
             key.clear()
             self.assertFalse(OcrKey(home).saved)
             self.assertFalse(key.path.exists())
+
+
+class Picker(unittest.TestCase):
+    def test_selected_pixels_and_review_use_the_same_frame(self):
+        from image_region import drag, selection
+        from ocr_client import Selection
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/'sample.png'
+            im = Image.new('RGB', (400, 240), 'red')
+            im.paste('blue', (100, 60, 300, 180))
+            im.save(path)
+            box = drag((0, 0, 200, 120), (150, 90), (50, 30), 'draw', (200, 120))
+            part = selection(path, box, (200, 120), im.size)
+            sent = prepare(part)
+            self.assertEqual((sent.width, sent.height), (200, 120))
+            with Image.open(io.BytesIO(sent.data)) as result:
+                self.assertEqual(result.getcolors(), [(24000, (0, 0, 255))])
+            with preview(part, Mock(top=.2, bottom=.8), 200) as result:
+                self.assertEqual(len(result.getcolors()), 1)
+                self.assertEqual(result.getpixel((0, 0)), (0, 0, 255))
+            self.assertEqual(drag(box, (70, 45), (0, 0), 'move', (200, 120)), (0, 0, 100, 60))
+            self.assertEqual(drag(box, (50, 30), (40, 20), 'lt', (200, 120)), (40, 20, 150, 90))
+            with self.assertRaises(Failure):
+                prepare(Selection(path, im.size, (0, 0, 0, 1)))
+
+    def test_crop_coordinates_follow_exif_rotation(self):
+        from ocr_client import Selection
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/'rotated.jpg'
+            im = Image.new('RGB', (200, 100), 'red')
+            im.paste('blue', (100, 0, 200, 100))
+            exif = im.getexif()
+            exif[274] = 6
+            im.save(path, exif=exif)
+            sent = prepare(Selection(path, (100, 200), (0, 110, 100, 200)))
+            with Image.open(io.BytesIO(sent.data)) as result:
+                self.assertEqual(result.size, (100, 90))
+                self.assertGreater(result.getpixel((50, 45))[2], 240)
+                self.assertFalse(result.getexif())
+
+    def test_selection_waits_for_confirmation_in_first_seen_order(self):
+        job = Mock(spec=OcrImport)
+        job.window = Mock()
+        files = ('two.png', 'one.jpg', 'two.png')
+        with patch('ocr_ui.filedialog.askopenfilenames', return_value=files), patch('ocr_ui.RegionPicker') as picker:
+            OcrImport.pick(job)
+        job._start.assert_not_called()
+        picker.assert_called_once_with(job, [Path('two.png'), Path('one.jpg')], job._start)
+
+    def test_cancelling_picker_does_not_start_or_replace_the_page(self):
+        job = Mock(spec=OcrImport)
+        job.window = Mock()
+        with patch('ocr_ui.filedialog.askopenfilenames', return_value=()):
+            OcrImport.pick(job)
+        job._start.assert_not_called()
+        job._new_page.assert_not_called()
 
 
 class Transport(unittest.TestCase):
