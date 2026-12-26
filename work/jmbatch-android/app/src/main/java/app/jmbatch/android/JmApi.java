@@ -309,6 +309,13 @@ public final class JmApi {
         });
     }
 
+    static Map<String,String> apiHeaders(String ts,boolean content) throws Exception {
+        Map<String,String> headers=new HashMap<>();
+        headers.put("token",Core.md5(ts+(content?Core.CONTENT_SECRET:Core.API_SECRET)));
+        headers.put("tokenparam",ts+","+Core.APP_VERSION);
+        return headers;
+    }
+
     private <T> T requestApi(String path, boolean content, ApiReader<T> reader) throws Exception {
         List<String> routes=new ArrayList<>(domains);
         Collections.rotate(routes,-preferred);
@@ -317,10 +324,7 @@ public final class JmApi {
         try {
             return NetworkRoutes.run(routes,quickCatalog?0:settings.retries,"漫画接口",host->{
                 String ts=Long.toString(System.currentTimeMillis()/1000);
-                Map<String,String> headers=new HashMap<>();
-                headers.put("token",Core.md5(ts+(content?Core.CONTENT_SECRET:Core.API_SECRET)));
-                headers.put("tokenparam",ts+","+Core.APP_VERSION);
-                String body=text("https://"+host+path,headers,true,timeout);
+                String body=text("https://"+host+path,apiHeaders(ts,content),true,timeout);
                 T result;
                 try { result=reader.read(body,ts); }
                 catch(JSONException invalid) { throw new NetworkRoutes.BadResponse(); }

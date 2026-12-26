@@ -13,6 +13,7 @@ final class OcrReview {
     static final class Item {
         final OcrNumbers.Hit hit;
         final Uri uri;
+        RectF area;
         String id;
         boolean checked=true;
         Item(Uri uri,OcrNumbers.Hit hit) {
@@ -25,9 +26,16 @@ final class OcrReview {
         final List<String> problems=new ArrayList<>();
         void problem(int index,String message) { problems.add("图 "+index+"  ·  "+message); }
         void add(int index,Uri uri,OcrClient.Result result) {
+            add(index,uri,result,null);
+        }
+        void add(int index,Uri uri,OcrClient.Result result,RectF area) {
             if(!result.warning.isEmpty()) problem(index,result.warning);
             else if(result.hits.isEmpty()) problem(index,"未找到编号");
-            for(OcrNumbers.Hit hit:result.hits) items.putIfAbsent(hit.code,new Item(uri,hit));
+            for(OcrNumbers.Hit hit:result.hits) {
+                Item item=new Item(uri,hit);
+                item.area=area;
+                items.putIfAbsent(hit.code,item);
+            }
         }
         Set<String> selected(String existing) {
             Set<String> prior=new HashSet<>();
@@ -190,7 +198,7 @@ final class OcrReview {
         d.show();
         new Thread(()->{
             try {
-                Bitmap b=OcrImage.preview(a.getContentResolver(),item.uri,item.hit);
+                Bitmap b=OcrImage.preview(a.getContentResolver(),item.uri,item.hit,item.area);
                 a.runOnUiThread(()->{
                     if(d.isShowing() && !a.isDestroyed()) image.setImageBitmap(b);
                     else b.recycle();

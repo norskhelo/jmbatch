@@ -28,12 +28,16 @@ final class OcrKey {
     static boolean valid(String key) { return key!=null && key.matches("[!-~]{1,512}"); }
 
     private static SecretKey secret(boolean create) throws Exception {
+        return appKey(ALIAS,create);
+    }
+
+    static SecretKey appKey(String alias,boolean create) throws Exception {
         KeyStore store=KeyStore.getInstance("AndroidKeyStore");
         store.load(null);
-        SecretKey key=(SecretKey)store.getKey(ALIAS,null);
+        SecretKey key=(SecretKey)store.getKey(alias,null);
         if(key!=null || !create) return key;
         KeyGenerator generator=KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,"AndroidKeyStore");
-        generator.init(new KeyGenParameterSpec.Builder(ALIAS,
+        generator.init(new KeyGenParameterSpec.Builder(alias,
                 KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                 .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build());

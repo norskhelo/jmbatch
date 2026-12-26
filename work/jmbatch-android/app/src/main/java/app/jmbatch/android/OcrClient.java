@@ -2,7 +2,6 @@ package app.jmbatch.android;
 
 import java.io.*;
 import java.net.*;
-import java.nio.charset.StandardCharsets;
 import java.util.*;
 import org.json.*;
 
@@ -115,18 +114,9 @@ final class OcrClient {
         return new Failure(name+" 暂时不可用",status>=500 || status==408 || status==401 || status==403 || status==200);
     }
 
-    private static String field(String boundary,String name,String value) {
-        return "--"+boundary+"\r\nContent-Disposition: form-data; name=\""+name+"\"\r\n\r\n"+value+"\r\n";
-    }
     private JSONObject send(OcrImage image, String token) throws IOException, JSONException {
         check();
         boolean ds=token!=null;
-        String boundary="JM-"+UUID.randomUUID();
-        String fields=ds?field(boundary,"purpose","text_recognition"):
-                field(boundary,"need_location","true")+field(boundary,"enable_cls","false");
-        byte[] head=(fields+"--"+boundary+"\r\nContent-Disposition: form-data; name=\"file\"; filename=\"image."
-                +image.type+"\"\r\nContent-Type: image/"+image.type+"\r\n\r\n").getBytes(StandardCharsets.US_ASCII);
-        byte[] end=("\r\n--"+boundary+"--\r\n").getBytes(StandardCharsets.US_ASCII);
         HttpURLConnection c=opener.open(new URL(ds?DEEPSEEK:UAPI));
         active=c;
         try {
@@ -135,19 +125,10 @@ final class OcrClient {
             c.setUseCaches(false);
             c.setConnectTimeout(12000);
             c.setReadTimeout(ds?185000:35000);
-            c.setRequestMethod("POST");
-            c.setDoOutput(true);
-            c.setRequestProperty("Content-Type","multipart/form-data; boundary="+boundary);
-            if(ds) c.setRequestProperty("Authorization","Bearer "+token);
-            c.setFixedLengthStreamingMode(head.length+image.data.length+end.length);
-            try(OutputStream out=c.getOutputStream()) {
-                out.write(head);
-                for(int pos=0;pos<image.data.length;pos+=16384) {
-                    check();
-                    out.write(image.data,pos,Math.min(16384,image.data.length-pos));
-                }
-                out.write(end);
-            }
+            if(ds){
+                c.setRequestProperty("Authorization","Bearer "+token);
+                image.post(c,()->cancelled,"purpose","text_recognition");
+            }else image.post(c,()->cancelled,"need_location","true","enable_cls","false");
             check();
             int status=c.getResponseCode();
             ByteArrayOutputStream bytes=new ByteArrayOutputStream();

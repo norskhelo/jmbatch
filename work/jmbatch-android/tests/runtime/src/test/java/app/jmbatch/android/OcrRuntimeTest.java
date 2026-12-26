@@ -10,6 +10,8 @@ import java.io.*;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.json.*;
 import org.junit.*;
 import org.junit.runner.RunWith;
@@ -228,32 +230,65 @@ public class OcrRuntimeTest {
         } finally { review.close(); }
     }
 
-    @Test public void pickerRequiresAnExplicitStartAndCancellationPreservesDraft() {
+    private static void chooseNumbers(Activity a,OcrImport job){
+        ViewGroup row=(ViewGroup)job.inputRow();
+        a.setContentView(row);
+        shadowOf(Looper.getMainLooper()).idle();
+        View button=row.getChildAt(1);
+        assertEquals("选择识别模式",button.getContentDescription());
+        button.performClick();
+        find(job.modes.getContentView(),"识别图片编号").performClick();
+    }
+
+    @Test public void cancellingPickerDoesNotOpenProgressOrChangeDraft() {
         Activity a=openActivity();
         EditText input=Ui.input(a,"",false);input.setText("123456");
         OcrImport job=new OcrImport(a,input);
-        ViewGroup row=(ViewGroup)job.inputRow();
-        View button=row.getChildAt(1);
-        assertEquals("从图片识别编号",button.getContentDescription());
-        button.performClick();
+        AlertDialog before=ShadowAlertDialog.getLatestAlertDialog();
+        chooseNumbers(a,job);
+        job.onPicked(Activity.RESULT_CANCELED,null);
+        assertFalse(job.picking);
+        assertSame(before,ShadowAlertDialog.getLatestAlertDialog());
+        assertEquals("123456",input.getText().toString());
+        job.close();
+    }
+
+    @Test public void pickingWaitsForSelectionAndCancellingPreservesDraft()throws Exception {
+        Activity a=openActivity();
+        EditText input=Ui.input(a,"",false);input.setText("123456");
+        OcrImport job=new OcrImport(a,input);
+        chooseNumbers(a,job);
         Intent intent=shadowOf(a).getNextStartedActivityForResult().intent;
-        assertEquals(Intent.ACTION_OPEN_DOCUMENT,intent.getAction());
-        assertTrue(intent.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE,false));
+        ImagePickerRuntimeTest.assertPreferred(intent,true);
         Uri uri=Uri.parse("content://photos/example");
+        // Hold the first read until cancellation. No image can reach a network client.
+        CountDownLatch reading=new CountDownLatch(1),interrupted=new CountDownLatch(1);
+        shadowOf(a.getContentResolver()).registerInputStreamSupplier(uri,()->{
+            reading.countDown();
+            try { interrupted.await(5,TimeUnit.SECONDS); }
+            catch(InterruptedException e) { interrupted.countDown();Thread.currentThread().interrupt(); }
+            throw new SecurityException();
+        });
         ClipData clip=ClipData.newRawUri("photo",uri);
         clip.addItem(new ClipData.Item(uri));
         clip.addItem(new ClipData.Item(Uri.parse("file:///ignore.jpg")));
         Intent data=new Intent();data.setClipData(clip);
-        job.onPicked(Activity.RESULT_OK,data);
-        shadowOf(Looper.getMainLooper()).idle();
-        AlertDialog d=ShadowAlertDialog.getLatestAlertDialog();
-        assertTrue(d.isShowing());
-        assertNotNull(find(d.getWindow().getDecorView(),"识别 1 张图片"));
-        assertNotNull(find(d.getWindow().getDecorView(),"开始识别"));
-        find(d.getWindow().getDecorView(),"取消").performClick();
-        assertEquals("123456",input.getText().toString());
-        assertFalse(new OcrKey(a).enabled());
-        job.close();
+        try {
+            job.onPicked(Activity.RESULT_OK,data);
+            AlertDialog d=ShadowAlertDialog.getLatestAlertDialog();
+            View root=d.getWindow().getDecorView();
+            assertTrue(d.isShowing());
+            assertNotNull(find(root,"选择识别区域"));
+            assertFalse(find(root,"开始识别").isEnabled());
+            assertNull("Only one unique content URI",find(root,"下一张"));
+            assertTrue(reading.await(3,TimeUnit.SECONDS));
+            find(root,"取消").performClick();
+            shadowOf(Looper.getMainLooper()).idle();
+            assertTrue(interrupted.await(3,TimeUnit.SECONDS));
+            assertFalse(d.isShowing());
+            assertEquals("123456",input.getText().toString());
+            assertFalse(new OcrKey(a).enabled());
+        } finally { job.close(); }
     }
 
     static TextView find(View v,String label) {

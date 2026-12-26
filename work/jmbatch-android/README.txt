@@ -1,9 +1,18 @@
-JM Batch 1.1.4 — Android 使用说明
+JM Batch 1.1.5 — Android 使用说明
 
 下载页右下角的「＋」悬浮在列表上方。滚动到底可查看最后一条任务。长按任务进入多选，退出后「＋」恢复。
 
 图片识别
-在「＋」中点输入框右侧的图片图标，选择一张或多张截图。核对上传范围后点「开始识别」。图片会发送到在线识别服务，先裁掉不希望上传的内容。可以取消后续请求，已发出的请求仍可能完成并计费。
+在「＋」中点输入框右侧的图片图标，图标上方会展开两个选项。选图后先在本机预览，默认选择整图。拖动画框，拖动框内移动选区，拖动边角调整大小，点「整图」重置。确认后仅上传选区。可以取消后续识别，已发出的请求仍可能完成并计费。
+两种模式都优先打开系统照片选择器，设备不支持时尝试自带图库，无法打开图库时再使用文件选择器。应用只读取选中的图片，无需授权访问整个相册。取消选图会回到原输入框，并保留已输入的编号。编号识别可多选，具体上限取决于设备，部分旧图库可能只支持单选。
+
+「以图搜本」每次选一张封面或内页。点「开始搜图」后，应用会将选区去除文件名和拍摄信息后发至 SoutuBot。优先使用相似度至少 45% 的 JM 候选。没有这些候选时，若 Pixiv 相似度达到 50% 且在可用来源中最高（含并列），显示「Pixiv 插图」和相似度，有标题时一并显示。插图不参与 JM 反查或导入，可重新选图或返回。
+其余情况下，按相似度依次尝试 E-Hentai、NHentai、Panda 和漫画猫中达到 50% 的作品标题。合并同作译名，每张图合计最多查 3 组搜索词，每次只查第一页，最多核对 5 个 JM 目录。兼容部分日英双语标题、异体字和汉化组标记。百分比表示来源图片的相似度，导入前请核对作品和版本。
+「搜索结果」默认不勾选。点整行可勾选或取消，有多本可导入时可查看已选数量、全选或清空。点「导入编号」会按结果顺序一次追加所选作品的首章编号，跳过输入框里已有的编号。点「返回」保留原输入，点「添加」才进入下载流程。
+编号和标题同行，长标题会自动滚动。多章节作品显示总章数、能核实的原图章节和章节编号。仅靠标题找到的作品会提示原图章节未知。
+相同图片的查询结果在设备上加密缓存，最多保留 128 条，有效期 7 天。缓存不保存原图或图片路径。遇到网站要求验证或限制访问时会停止查询，请按提示稍后再试。
+
+「识别图片编号」可选择一张或多张截图。多选时点「下一张」逐张调整，也可点「上一张」复查。最后点「开始识别」才会依次上传选区至 UAPI。
 默认使用 UAPI 访客免费额度，无需密钥。同一公网 IP 下的设备共享额度。若免费服务不可用，可稍后重试或使用自己的 DeepSeek 账户。
 在「设置 → 下载」的「图片识别」一栏直接填写 DeepSeek API Key，点「保存」后勾选「启用 DeepSeek 备用」。UAPI 额度不足、限流或服务异常时，所选图片会发送到 DeepSeek 官方 OCR 接口并按账户计费。正常返回但未识别到编号时不会自动转发。密钥在设备上加密保存。取消勾选可立即停用，点「移除密钥」可在原处确认清除。
 核对页固定为一列，每行一个编号，按首次出现的顺序去重并默认全选。部分编号由同一句里的多段数字拼成，请在导入前核实。点编号查看原图和修改数字，取消勾选可排除不需要的条目。导入会追加到原输入框，共用原有格式选择。点「添加」才会启动下载。
@@ -40,11 +49,11 @@ Windows 的提示框、确认框和收藏夹重命名窗口改用中文按钮。
 4. ZIP 只含图片，图片文件夹另含相册隐藏标记 .nomedia：单章节平铺，多章节先分章节文件夹再平铺图片；下载后可在任务详情或漫画库将 PDF、ZIP、文件夹互相导出，源文件保留。PDF 转图片按页渲染，可能损失画质，作为一个章节。下载期间可操作其他漫画文件；操作正在下载的同一本漫画前，请先暂停或取消其任务。
 5. Windows 完整解压 ZIP 后运行 JMBatch.exe；Android 覆盖安装 APK，保留设置、队列和收藏。Android 卸载应用可能删除应用目录中的图片，请事先备份。
 
-安装包下载（2026-12-19）
-GitHub：https://github.com/norskhelo/jmbatch/releases/download/release-1.1.4-1.1.4/JMBatch-1.1.4-Android.apk
-国内镜像 1：https://ghfast.top/https://github.com/norskhelo/jmbatch/releases/download/release-1.1.4-1.1.4/JMBatch-1.1.4-Android.apk
-国内镜像 2：https://gh-proxy.com/https://github.com/norskhelo/jmbatch/releases/download/release-1.1.4-1.1.4/JMBatch-1.1.4-Android.apk
-SHA-256：https://github.com/norskhelo/jmbatch/releases/download/release-1.1.4-1.1.4/SHA256-release-1.1.4-1.1.4.txt
+Android 1.1.5 安装包下载
+GitHub：https://github.com/norskhelo/jmbatch/releases/download/release-android-1.1.5/JMBatch-1.1.5-Android.apk
+国内镜像 1：https://ghfast.top/https://github.com/norskhelo/jmbatch/releases/download/release-android-1.1.5/JMBatch-1.1.5-Android.apk
+国内镜像 2：https://gh-proxy.com/https://github.com/norskhelo/jmbatch/releases/download/release-android-1.1.5/JMBatch-1.1.5-Android.apk
+SHA-256：https://github.com/norskhelo/jmbatch/releases/download/release-android-1.1.5/SHA256-release-android-1.1.5.txt
 发布列表：https://github.com/norskhelo/jmbatch/releases
 镜像转发 GitHub 附件，无需单独上传；可用性随缓存和网络变化。应用内更新仓库为 norskhelo/jmbatch。
 

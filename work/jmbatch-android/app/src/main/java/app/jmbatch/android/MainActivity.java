@@ -145,6 +145,7 @@ public final class MainActivity extends Activity {
             RadioButton chosen=addFormats.findViewWithTag(state.getString("ocrFormat",""));
             if(chosen!=null)addFormats.check(chosen.getId());
             ocr.picking=true;
+            ocr.searchPick=state.getBoolean("imageSearchPick",false);
         }
     }
 
@@ -274,6 +275,7 @@ public final class MainActivity extends Activity {
         super.onSaveInstanceState(state);state.putBoolean("libraryVisible",libraryVisible);if(libraryScreen!=null){Bundle library=libraryScreen.saveState();if(library!=null)state.putBundle("library",library);}
         if(ocr!=null && ocr.picking && addDialog.isShowing()){
             state.putString("ocrDraft",ids.getText().toString());
+            state.putBoolean("imageSearchPick",ocr.searchPick);
             View checked=addFormats.findViewById(addFormats.getCheckedRadioButtonId());
             if(checked!=null)state.putString("ocrFormat",(String)checked.getTag());
         }

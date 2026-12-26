@@ -3,6 +3,7 @@ package app.jmbatch.android;
 import android.app.*;
 import android.content.*;
 import android.net.Uri;
+import android.graphics.RectF;
 import android.view.*;
 import android.widget.*;
 import java.io.IOException;
@@ -17,9 +18,11 @@ final class OcrImport {
     private AlertDialog overlay;
     private OcrReview review;
     private OcrClient running;
+    private ImageSearchClient search;
+    PopupWindow modes;
     private Thread worker;
     private boolean closed;
-    boolean picking;
+    boolean picking,searchPick;
 
     OcrImport(Activity a,EditText input) { this.a=a; this.input=input; }
 
@@ -44,9 +47,12 @@ final class OcrImport {
         pick.setImageDrawable(Ui.icon(a,"image"));
         pick.setScaleType(ImageView.ScaleType.CENTER);
         pick.setBackground(Ui.actionBackground(a));
-        pick.setOnClickListener(v->select());
-        pick.setContentDescription("从图片识别编号");
-        pick.setTooltipText("从图片识别编号");
+        pick.setOnClickListener(v->{
+            if(picking || closed || running!=null || search!=null || modes!=null && modes.isShowing())return;
+            modes=ImageSearchUi.modes(a,v,this::select);
+        });
+        pick.setContentDescription("选择识别模式");
+        pick.setTooltipText("选择识别模式");
         int size=Ui.controlHeight(input);
         int inset=Math.max(0,(size-Ui.dp(a,20))/2);
         pick.setPadding(inset,inset,inset,inset);
@@ -64,14 +70,11 @@ final class OcrImport {
         return row;
     }
 
-    private void select() {
-        if(picking || closed || running!=null) return;
-        Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                .setType("image/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true)
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+    private void select(boolean imageSearch) {
+        if(picking || closed || running!=null || search!=null) return;
+        searchPick=imageSearch;
         picking=true;
-        try { a.startActivityForResult(pick,PICK); }
-        catch(ActivityNotFoundException | SecurityException e) {
+        if(!ImagePicker.open(a,PICK,!imageSearch)) {
             picking=false;
             message("无法打开图片选择器");
         }
@@ -87,33 +90,31 @@ final class OcrImport {
         if(data.getData()!=null) selected.add(data.getData());
         selected.removeIf(u->u==null || !"content".equals(u.getScheme()));
         if(selected.isEmpty()) { message("未读取到图片，请重新选择"); return; }
-
-        OcrKey key=new OcrKey(a);
-        boolean backup=key.enabled();
-        LinearLayout body=Ui.column(a);
-        body.addView(Ui.heading(a,"识别 "+selected.size()+" 张图片"));
-        body.addView(OcrSettings.note(a,"将所选图片上传至 UAPI，使用访客免费额度。请确认图片中没有敏感信息。"));
-        if(backup) {
-            Ui.gap(body,10);
-            body.addView(OcrSettings.note(a,"UAPI 不可用时将自动发送至 DeepSeek，按你的账户计费。"));
-        }
-        Ui.gap(body,20);
-        ScrollView scroll=new ScrollView(a);
-        scroll.addView(body);
-        AlertDialog confirm=Ui.modal(a,scroll,false,10,18);
-        Button start=Ui.button(a,"开始识别",()->{
-            confirm.dismiss();
-            start(new ArrayList<>(selected),new OcrClient(backup?key::read:null));
+        if(searchPick&&selected.size()!=1){message("以图搜本每次请选择一张图片");return;}
+        boolean lookup=searchPick;
+        ImageRegionPicker picker=new ImageRegionPicker(a,new ArrayList<>(selected),lookup,areas->{
+            if(closed||a.isFinishing()||a.isDestroyed())return;
+            if(lookup){
+                Uri uri=areas.keySet().iterator().next();
+                startSearch(uri,new ImageSearchClient(a),areas.get(uri));
+            }else{
+                OcrKey key=new OcrKey(a);
+                start(new ArrayList<>(areas.keySet()),new OcrClient(key.enabled()?key::read:null),areas);
+            }
         });
-        Ui.primary(start);
-        body.addView(Ui.pair(a,start,Ui.button(a,"取消",confirm::dismiss)));
-        present(confirm);
+        present(picker.dialog,picker::close);
+        picker.load(0);
     }
 
     private void present(AlertDialog d) {
+        present(d,null);
+    }
+
+    private void present(AlertDialog d,Runnable cleanup) {
         if(owner!=null) owner.hide();
         overlay=d;
         d.setOnDismissListener(ignored->{
+            if(cleanup!=null)cleanup.run();
             if(overlay!=d) return;
             overlay=null;
             if(review!=null && review.dialog==d) review=null;
@@ -122,8 +123,51 @@ final class OcrImport {
         d.show();
     }
 
+    void startSearch(Uri uri,ImageSearchClient client){
+        startSearch(uri,client,null);
+    }
+
+    private void startSearch(Uri uri,ImageSearchClient client,RectF area){
+        if(closed || running!=null || search!=null)return;
+        search=client;
+        TextView status=OcrSettings.note(a,"正在读取图片…");
+        AlertDialog d=ImageSearchUi.progress(a,status,this::cancel);
+        present(d);
+        worker=new Thread(()->{
+            ImageMatches.Result result;
+            try{
+                OcrImage image=OcrImage.read(a.getContentResolver(),uri,area);
+                result=client.run(image,s->a.runOnUiThread(()->{
+                    if(search==client)status.setText(s);
+                }));
+            }catch(InterruptedException cancelled){return;}
+            catch(IOException | RuntimeException | OutOfMemoryError invalid){
+                result=new ImageMatches.Result();
+                result.pictureFailed=true;
+                result.warning="无法处理图片，请裁剪或更换图片";
+            }
+            final ImageMatches.Result reply=result;
+            a.runOnUiThread(()->{
+                if(search!=client || closed || a.isFinishing() || a.isDestroyed())return;
+                search=null;
+                worker=null;
+                d.dismiss();
+                showSearchResults(reply);
+            });
+        },"image-search");
+        worker.start();
+    }
+
+    void showSearchResults(ImageMatches.Result result){
+        present(ImageSearchUi.review(a,input,result,()->select(true)));
+    }
+
     void start(List<Uri> images,OcrClient client) {
-        if(closed || running!=null) return;
+        start(images,client,Collections.emptyMap());
+    }
+
+    private void start(List<Uri> images,OcrClient client,Map<Uri,RectF> areas) {
+        if(closed || running!=null || search!=null) return;
         running=client;
         LinearLayout body=Ui.column(a);
         body.addView(Ui.heading(a,"正在识别编号"));
@@ -149,11 +193,12 @@ final class OcrImport {
                 Uri uri=images.get(i);
                 try {
                     if(i>0) Thread.sleep(1500);
-                    OcrImage image=OcrImage.read(a.getContentResolver(),uri);
+                    RectF area=areas.get(uri);
+                    OcrImage image=OcrImage.read(a.getContentResolver(),uri,area);
                     OcrClient.Result result=client.recognize(image,provider->a.runOnUiThread(()->{
                         if(running==client) status.setText(provider+"  ·  第 "+index+" / "+images.size()+" 张");
                     }));
-                    batch.add(index,uri,result);
+                    batch.add(index,uri,result,area);
                 } catch(InterruptedException e) { return; }
                 catch(OcrClient.Failure e) { batch.problem(index,e.getMessage()); }
                 catch(IOException | RuntimeException | OutOfMemoryError e) {
@@ -197,12 +242,14 @@ final class OcrImport {
     private void cancel() {
         if(worker!=null) worker.interrupt();
         if(running!=null) running.cancel();
-        worker=null; running=null;
+        if(search!=null) search.cancel();
+        worker=null; running=null; search=null;
     }
 
     void close() {
         closed=true;
         cancel();
+        if(modes!=null) modes.dismiss();
         if(overlay!=null) overlay.dismiss();
         if(review!=null) review.close();
     }

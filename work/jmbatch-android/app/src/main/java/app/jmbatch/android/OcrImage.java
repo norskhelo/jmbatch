@@ -5,6 +5,10 @@ import android.graphics.*;
 import android.media.ExifInterface;
 import android.net.Uri;
 import java.io.*;
+import java.net.HttpURLConnection;
+import java.nio.charset.StandardCharsets;
+import java.util.UUID;
+import java.util.function.BooleanSupplier;
 
 /** The picker supplies a content grant. Never forward a URI, filename or EXIF data. */
 final class OcrImage {
@@ -17,6 +21,31 @@ final class OcrImage {
         this.data=data; this.type=type; this.width=width; this.height=height;
     }
 
+    void post(HttpURLConnection connection,BooleanSupplier cancelled,String... fields)throws IOException{
+        String boundary="JM-"+UUID.randomUUID();
+        StringBuilder form=new StringBuilder();
+        for(int i=0;i<fields.length;i+=2){
+            form.append("--").append(boundary).append("\r\nContent-Disposition: form-data; name=\"")
+                    .append(fields[i]).append("\"\r\n\r\n").append(fields[i+1]).append("\r\n");
+        }
+        byte[] head=(form+"--"+boundary+"\r\nContent-Disposition: form-data; name=\"file\"; filename=\"image."
+                +type+"\"\r\nContent-Type: image/"+type+"\r\n\r\n").getBytes(StandardCharsets.US_ASCII);
+        byte[] end=("\r\n--"+boundary+"--\r\n").getBytes(StandardCharsets.US_ASCII);
+        connection.setRequestMethod("POST");
+        connection.setDoOutput(true);
+        connection.setRequestProperty("Content-Type","multipart/form-data; boundary="+boundary);
+        connection.setFixedLengthStreamingMode(head.length+data.length+end.length);
+        if(cancelled.getAsBoolean())throw new InterruptedIOException();
+        try(OutputStream out=connection.getOutputStream()){
+            out.write(head);
+            for(int pos=0;pos<data.length;pos+=16384){
+                if(cancelled.getAsBoolean()||Thread.currentThread().isInterrupted())throw new InterruptedIOException();
+                out.write(data,pos,Math.min(16384,data.length-pos));
+            }
+            out.write(end);
+        }
+    }
+
     private static InputStream open(ContentResolver resolver, Uri uri) throws IOException {
         if(!"content".equals(uri.getScheme())) throw new IOException();
         InputStream in=resolver.openInputStream(uri);
@@ -24,7 +53,7 @@ final class OcrImage {
         return in;
     }
 
-    private static Bitmap decode(ContentResolver resolver,Uri uri,long pixels) throws IOException {
+    static Bitmap decode(ContentResolver resolver,Uri uri,long pixels) throws IOException {
         BitmapFactory.Options opts=new BitmapFactory.Options();
         opts.inJustDecodeBounds=true;
         try(InputStream in=open(resolver,uri)) { BitmapFactory.decodeStream(in,null,opts); }
@@ -60,8 +89,28 @@ final class OcrImage {
     }
 
     static OcrImage read(ContentResolver resolver,Uri uri) throws IOException {
+        return read(resolver,uri,null);
+    }
+
+    // All coordinates refer to the upright image, independent of display scale and padding.
+    private static Bitmap selected(Bitmap source,RectF area) throws IOException {
+        if(area==null)return source;
+        int w=source.getWidth(),h=source.getHeight();
+        int left=Math.round(w*area.left),top=Math.round(h*area.top);
+        int right=Math.round(w*area.right),bottom=Math.round(h*area.bottom);
+        if(left<0||top<0||right>w||bottom>h||left>=right||top>=bottom){
+            source.recycle();
+            throw new IOException("Invalid image region");
+        }
+        if(left==0&&top==0&&right==w&&bottom==h)return source;
+        Bitmap cut=Bitmap.createBitmap(source,left,top,right-left,bottom-top);
+        if(cut!=source)source.recycle();
+        return cut;
+    }
+
+    static OcrImage read(ContentResolver resolver,Uri uri,RectF area) throws IOException {
         // Re-encode pixels only, without embedding the original file or its metadata.
-        Bitmap image=decode(resolver,uri,Math.min(6000000L,Runtime.getRuntime().maxMemory()/24));
+        Bitmap image=selected(decode(resolver,uri,Math.min(6000000L,Runtime.getRuntime().maxMemory()/24)),area);
         try {
             ByteArrayOutputStream bytes=new ByteArrayOutputStream();
             boolean png=image.hasAlpha();
@@ -78,7 +127,10 @@ final class OcrImage {
     }
 
     static Bitmap preview(ContentResolver resolver, Uri uri, OcrNumbers.Hit hit) throws IOException {
-        Bitmap image=decode(resolver,uri,Math.min(4000000L,Runtime.getRuntime().maxMemory()/24));
+        return preview(resolver,uri,hit,null);
+    }
+    static Bitmap preview(ContentResolver resolver, Uri uri, OcrNumbers.Hit hit,RectF area) throws IOException {
+        Bitmap image=selected(decode(resolver,uri,Math.min(4000000L,Runtime.getRuntime().maxMemory()/24)),area);
         int h=image.getHeight(),w=image.getWidth();
         int margin=Math.max(3,(int)((hit.bottom-hit.top)*h*.16));
         int start=Math.max(0,(int)(hit.top*h)-margin);

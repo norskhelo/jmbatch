@@ -78,9 +78,11 @@ public class ModalRuntimeTest {
         ViewGroup row=(ViewGroup)ids.getParent().getParent();
         assertSame(ids.getParent(),row.getChildAt(0));
         assertTrue(row.getChildAt(1) instanceof ImageButton);
-        assertEquals("从图片识别编号",row.getChildAt(1).getContentDescription());
+        assertEquals("选择识别模式",row.getChildAt(1).getContentDescription());
         View panel=(View)row.getParent().getParent();
-        assertEquals(Ui.dp(activity,40),panel.getPaddingTop());assertEquals(Ui.dp(activity,10),panel.getPaddingBottom());
+        assertSame(row,((ViewGroup)row.getParent()).getChildAt(0));
+        assertEquals(Ui.dp(activity,40),panel.getPaddingTop());
+        assertEquals(Ui.dp(activity,10),panel.getPaddingBottom());
         assertTrue(ids.isFocusable());
         ids.setText("123456\n234567\n345678");shadowOf(Looper.getMainLooper()).idle();
         assertEquals("123456\n234567\n345678",ids.getText().toString());
