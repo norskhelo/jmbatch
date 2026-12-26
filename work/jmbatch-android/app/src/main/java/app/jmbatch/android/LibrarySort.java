@@ -11,7 +11,32 @@ final class LibrarySort {
         return sorted(c,source,mode,false);
     }
     static List<LibraryStore.Entry> sorted(Context c,List<LibraryStore.Entry> source,String mode,boolean reverseOrder)throws java.io.IOException {
+        return sorted(c,source,mode,reverseOrder,source);
+    }
+    static List<LibraryStore.Entry> sorted(Context c,List<LibraryStore.Entry> source,String mode,boolean reverseOrder,
+                                          List<LibraryStore.Entry> unfiltered)throws java.io.IOException {
         List<LibraryStore.Entry> result=new ArrayList<>(source);
+        if(mode.equals("reading")) {
+            List<String> books=new ArrayList<>();
+            Map<LibraryStore.Entry,String[]> folders=new IdentityHashMap<>();
+            for(LibraryStore.Entry e:source) {
+                if(e.isCollection())folders.put(e,NameSort.key(e.title));
+                else books.add(e.title);
+            }
+            List<String> members=null;
+            if(!source.isEmpty()&&!source.get(0).collection.isEmpty()){
+                members=books;
+                if(unfiltered!=source){
+                    members=new ArrayList<>();
+                    for(LibraryStore.Entry e:unfiltered)if(!e.isCollection())members.add(e.title);
+                }
+            }
+            Comparator<String> reading=ReadingOrder.comparator(books,members);
+            Comparator<LibraryStore.Entry> within=(a,b)->a.isCollection()
+                ?NameSort.compare(folders.get(a),folders.get(b)):reading.compare(a.title,b.title);
+            result.sort(GROUP.thenComparing(reverseOrder?within.reversed():within));
+            return result;
+        }
         Map<String,Long> facts=new HashMap<>(),folders=new HashMap<>();
         if(!mode.equals("name")&&!mode.equals("number")) {
             for(LibraryStore.Entry e:source) {
@@ -44,9 +69,11 @@ final class LibrarySort {
             // ↑ shows the newest books or the highest page/chapter counts first.
             within=(reverseOrder?byValue:byValue.reversed()).thenComparing(title);
         }
-        result.sort(Comparator.<LibraryStore.Entry>comparingInt(e->e.isCollection()?0:e.favorite?1:2).thenComparing(within));
+        result.sort(GROUP.thenComparing(within));
         return result;
     }
+    private static final Comparator<LibraryStore.Entry> GROUP =
+        Comparator.comparingInt(e->e.isCollection()?0:e.favorite?1:2);
     private static String number(String value) {
         if(value==null||value.isEmpty())return null;
         for(int i=0;i<value.length();i++)if(value.charAt(i)<'0'||value.charAt(i)>'9')return null;

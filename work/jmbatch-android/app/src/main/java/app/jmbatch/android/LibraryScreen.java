@@ -408,7 +408,7 @@ public final class LibraryScreen {
             try{
                 library=LibraryStore.get(activity);library.sync(store.snapshot());
                 String folder=library.collectionName(requestedCollection)==null?"":requestedCollection;
-                List<LibraryStore.Entry> result=LibrarySort.sorted(activity,library.browse(search,only,folder),order,reverse);Map<String,List<LibraryStore.Entry>> previews=library.collectionPreviews();String name=library.collectionName(folder);
+                List<LibraryStore.Entry> result=browseSorted(search,only,folder,order,reverse);Map<String,List<LibraryStore.Entry>> previews=library.collectionPreviews();String name=library.collectionName(folder);
                 main.post(()->{if(!visible()||ticket!=generation)return;collection=folder;breadcrumb.setText(folder.isEmpty()?"漫画库（默认收藏夹）":"漫画库 / "+name);collectionPreviews=previews;if(refreshCovers)resetCovers();acceptEntries(result);prepareMetadata();});
             }catch(Exception error){main.post(()->{if(visible()&&ticket==generation){loading=false;list.setEnabled(true);counts();status.setText(error.getMessage());}});}
         });
@@ -483,10 +483,15 @@ public final class LibraryScreen {
             }));
         },false); // Inspection is read-only. A reload here could block an immediate confirmation.
     }
+    private List<LibraryStore.Entry> browseSorted(String search,boolean only,String folder,String order,boolean reverse)throws java.io.IOException{
+        List<LibraryStore.Entry> visible=library.browse(search,only,folder);
+        boolean filtered=order.equals("reading")&&!folder.isEmpty()&&(only||!search.trim().isEmpty());
+        return LibrarySort.sorted(activity,visible,order,reverse,filtered?library.browse("",false,folder):visible);
+    }
     private void sortCached(){
         try{
             if(pendingViewState==null)pendingViewState=viewportState();
-            acceptEntries(LibrarySort.sorted(activity,library.browse(query.getText().toString(),favorites.isChecked(),collection),sort,descending));
+            acceptEntries(browseSorted(query.getText().toString(),favorites.isChecked(),collection,sort,descending));
         }catch(Exception error){message(error.getMessage());}
     }
     private void prepareMetadata(){
@@ -509,7 +514,7 @@ public final class LibraryScreen {
     }
     private void sortMenu(){
         PopupMenu menu=new PopupMenu(activity,sortButton);
-        String[] names={"名称","时间","总页数","章节数","序号"},values={"name","time","pages","chapters","number"};
+        String[] names={"名称","时间","总页数","章节数","序号","阅读顺序"},values={"name","time","pages","chapters","number","reading"};
         for(int i=0;i<names.length;i++){
             CharSequence label=names[i];
             if(sort.equals(values[i])){
@@ -524,7 +529,9 @@ public final class LibraryScreen {
             descending=sort.equals(next)&&!descending;
             sort=next;
             pendingViewState=new Bundle();
-            if(loading||sort.equals("time"))load();else sortCached();
+            if(loading||sort.equals("time"))load();
+            else if(sort.equals("reading"))load(false);
+            else sortCached();
             return true;
         });
         menu.show();

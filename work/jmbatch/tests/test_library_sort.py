@@ -130,9 +130,9 @@ class LibrarySortTest(TestCase):
             item['command']()
             self.assertEqual(self.keys(), ['10', '2', 'invalid'])
             sort_menu(self.view)
-            labels = [c.kwargs['label'] for c in factory.return_value.add_command.call_args_list[-5:]]
-            self.assertEqual(labels, ['名称', '时间', '总页数', '章节数', '序号  ↓'])
-            factory.return_value.add_command.call_args_list[-5].kwargs['command']()
+            labels = [c.kwargs['label'] for c in factory.return_value.add_command.call_args_list[-6:]]
+            self.assertEqual(labels, ['名称', '时间', '总页数', '章节数', '序号  ↓', '阅读顺序'])
+            factory.return_value.add_command.call_args_list[-6].kwargs['command']()
             self.assertFalse(self.view.sort_descending)
             self.assertEqual(self.view.sort_mode,'name')
         self.view.run.assert_not_called()
@@ -143,7 +143,7 @@ class LibrarySortTest(TestCase):
                       for i, (group, title) in enumerate([
                           (2, '安白'), (1, '白安'), (0, '白安'),
                           (2, '安阿'), (1, '安阿'), (0, '安阿')])]
-        for mode in ('name', 'pages', 'time', 'chapters'):
+        for mode in ('name', 'reading', 'pages', 'time', 'chapters'):
             with self.subTest(mode=mode):
                 self.view.sort_mode = mode
                 self.view.library.entries = {}

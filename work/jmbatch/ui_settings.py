@@ -13,6 +13,19 @@ from storage_usage import managed_paths, measure
 from ui_storage import StorageDetails
 
 
+def _section_step(limit, count):
+    # Leave room for one wheel step per link even on tall windows.
+    return min(48, limit // max(1, count - 1))
+
+
+def _section_positions(tops, limit):
+    """Keep a wheel step for each following section, sharing shorter ranges."""
+    last = len(tops) - 1
+    step = _section_step(limit, len(tops))
+    return [min(top - tops[0], limit - (last - i) * step)
+            for i, top in enumerate(tops)]
+
+
 def storage_meter(body, app):
     heading = ttk.Frame(body)
     heading.pack(fill='x', pady=(10, 2))
@@ -160,23 +173,53 @@ def show(app):
                 slide(app,False,returned)
         except (ValueError,OSError) as error:
             if close:messagebox.showerror('设置未保存',str(error),parent=app.root)
-    def scroll(first,last):
-        top=canvas.canvasy(0);index=0
-        for i,anchor in enumerate(anchors):
-            if anchor.winfo_y()<=top+28:index=i
-        if body.winfo_height()>canvas.winfo_height()+8 and float(last)>=.999:index=len(anchors)-1
-        for i,link in enumerate(links):link.configure(fg=EMPHASIS if i==index else INK,bg='#d1d5df' if i==index else '#edf0f5')
+    active = None
+
+    def scroll_limit():
+        return max(0, body.winfo_height() - canvas.winfo_height())
+
+    def positions():
+        return _section_positions([row.winfo_y() for row in anchors], scroll_limit())
+
+    def highlight(index):
+        nonlocal active
+        if active == index:
+            return
+        active = index
+        for i, link in enumerate(links):
+            link.configure(fg=EMPHASIS if i == index else INK,
+                           bg='#d1d5df' if i == index else '#edf0f5')
+
+    def jump(index):
+        highlight(index)
+        canvas.yview_moveto(positions()[index] / max(1, body.winfo_height()))
+
+    def scroll(first, last):
+        if not links:
+            return
+        top = max(0, canvas.canvasy(0))
+        stops = positions()
+        # A fully visible page has no scroll event to distinguish link clicks.
+        if active is not None and top == stops[active]:
+            return
+        highlight(max((i for i, y in enumerate(stops) if 0 < y <= top), default=0))
     canvas.configure(yscrollcommand=scroll)
     def wheel(e):
         widget=e.widget
         while widget is not None:
-            if widget is page:canvas.yview_scroll(-int(e.delta/120)*48,'units');return 'break'
+            if widget is page:
+                step = max(1, _section_step(scroll_limit(), len(anchors)))
+                canvas.yview_scroll(-int(e.delta/120)*step, 'units')
+                return 'break'
             widget=widget.master
     wheel_binding=app.root.bind('<MouseWheel>',wheel,add='+')
     def section(title,inline=False):
         if anchors:tk.Frame(body,bg=LINE,height=1).pack(fill='x',pady=(14,8))
         row=ttk.Frame(body);row.pack(fill='x',pady=(6,8));anchor=ttk.Label(row,text=title,font=('Microsoft YaHei UI',18,'bold'));anchor.pack(side='left');anchors.append(row)
-        label=tk.Label(nav,text=title,bg='#edf0f5',fg=INK,padx=16,pady=12,anchor='w',font=('Microsoft YaHei UI',12),cursor='hand2');label.pack(fill='x',padx=10,pady=2);label.bind('<Button-1>',lambda e:canvas.yview_moveto(row.winfo_y()/max(1,body.winfo_height())));links.append(label)
+        label=tk.Label(nav,text=title,bg='#edf0f5',fg=INK,padx=16,pady=12,anchor='w',font=('Microsoft YaHei UI',12),cursor='hand2')
+        label.pack(fill='x',padx=10,pady=2)
+        label.bind('<Button-1>',lambda e, index=len(links):jump(index))
+        links.append(label)
         return row
     def number(key,label):
         row=ttk.Frame(body);row.pack(fill='x',pady=5);ttk.Label(row,text=label,width=16).pack(side='left');value=tk.StringVar(value=str(getattr(app.engine.settings,key)));field=Input(row,textvariable=value,width=110);field.pack(side='right',fill='x',expand=True,padx=(12,0));field.editor.bind('<FocusOut>',lambda e:save());fields[key]=value

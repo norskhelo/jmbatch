@@ -7,7 +7,7 @@ from types import SimpleNamespace
 def check_library_state(root, directory):
     from PIL import Image
     from app import App
-    from library import Library
+    from library import Library, LibraryWindow
     from reader_ui import open_reader
 
     home = Path(directory) / 'retained-library'
@@ -21,12 +21,17 @@ def check_library_state(root, directory):
         library.entries[key] = dict(path=str(folder), root=str(home), id=str(n),
                                     title=f'Comic {n:03}', format='images', favorite=True)
     library.save()
-    host = SimpleNamespace(root=root, home=home, engine=SimpleNamespace(library=library, tasks=[]))
+    settings = SimpleNamespace(chapter_view_mode=1, reading_mode="")
+    host = SimpleNamespace(root=root, home=home, library_visible=True,
+                           engine=SimpleNamespace(library=library, tasks=[], settings=settings))
     host.read_comic = lambda key: open_reader(host, key)
     ui = None
     try:
-        App.show_library(host)
-        ui = host.library_window
+        # The main page now owns a persistent library. show_library only switches pages.
+        ui = host.library_window = LibraryWindow(host)
+        # The anchor assertions below refer to one book per row (not a grid of tiles).
+        ui.tree.set_mode('list')
+        ui.sort_mode = 'reading'
         ui.query.set('Comic')
         ui.only_favorites.set(True)
         ui.render()
@@ -50,6 +55,7 @@ def check_library_state(root, directory):
             App.show_library(host)
             root.update()
             assert host.library_window is ui and ui.window.winfo_exists()
+            assert ui.sort_mode == 'reading'
             assert ui.tree.yview() == position and ui.window.geometry() == geometry
             assert ui.query.get() == 'Comic' and ui.only_favorites.get()
             assert ui.batch_mode and ui.tree.selection() == (key,) and ui.tree.focus() == key
@@ -74,9 +80,11 @@ def check_library_state(root, directory):
         assert not ui.tree.selection() and ui.tree.bbox(keys[21])
         assert ui.batch_mode and ui.query.get() == 'Comic' and ui.only_favorites.get()
         ui.query.set('Comic 039')
+        ui.render()
         root.update()
         assert len(ui.tree.get_children()) == 1 and ui.tree.yview()[0] == 0
         ui.query.set('missing')
+        ui.render()
         root.update()
         assert not ui.tree.get_children()
     finally:

@@ -1,4 +1,4 @@
-JM Batch 1.1.5 — Android 使用说明
+JM Batch 1.1.6 — Android 使用说明
 
 下载页右下角的「＋」悬浮在列表上方。滚动到底可查看最后一条任务。长按任务进入多选，退出后「＋」恢复。
 
@@ -35,6 +35,14 @@ JM Batch 1.1.5 — Android 使用说明
 收藏夹拼图和漫画封面共用本地缓存。快速滚动时直接显示内存中已有的封面，停下后仅补当前屏幕缺少的封面。
 收藏夹名称下方显示文件夹图标和漫画总册数，搜索和星标筛选不影响总册数。
 漫画库切换排序方式时默认使用正序 ↑。按名称排序时，书名和收藏夹名称中的连续数字按数值从小到大排列，例如第2卷、第3卷、第20卷、第21卷。序号由小到大，时间由新到旧，总页数和章节数由多到少。再点当前项可切换为倒序 ↓。收藏夹的总页数为夹内所有漫画的页数之和。旧漫画缺少的页数会在后台统计，完成后自动刷新。收藏星位于封面左上角。
+阅读顺序
+在「漫画库 → 排序方式」中选择「阅读顺序」即可开启。第一次选择按正序排列，再点一次切换为倒序。切回「名称」可恢复名称排序。文件和书内章节顺序不变。
+R8.4 只在本机分析标题，按系列、支线和章节试排。例如晨光、晨光第2话、晨光第2话后编、晨光第3话。可识别罗马数字卷号、小数话号、部分中日文分篇标记、连续多话和番外。同号的不同版本都会保留。
+有多本作品提供相互印证的线索时，尝试匹配译名，并区分发布方编号和实际话号。相同目录编号不能单独证明属于同一系列。线索不足时可能无法归组或发生误排。
+收藏夹和星标仍优先，不跨收藏夹归组。总集篇优先跟随所属系列。在同一作者的自建收藏夹中，无法确定所属系列的总集会排在最后。搜索或只看星标时，也会参考该收藏夹的完整作者信息。
+
+设置导航
+点击左侧的下载、阅读、更新或软件说明可选中相应分组。滚动时高亮跟随当前分组。
 阅读器在正在阅读的章节右侧用灰色小字标注「当前」，跳转窗口的书签列表上方新增「已存书签」标题。
 统一弹窗里的按钮样式。「关闭」「取消」等操作使用浅色圆角按钮，确认操作使用灰底白字。
 Windows 的提示框、确认框和收藏夹重命名窗口改用中文按钮。系统文件选择和权限窗口保持原样。
@@ -49,11 +57,11 @@ Windows 的提示框、确认框和收藏夹重命名窗口改用中文按钮。
 4. ZIP 只含图片，图片文件夹另含相册隐藏标记 .nomedia：单章节平铺，多章节先分章节文件夹再平铺图片；下载后可在任务详情或漫画库将 PDF、ZIP、文件夹互相导出，源文件保留。PDF 转图片按页渲染，可能损失画质，作为一个章节。下载期间可操作其他漫画文件；操作正在下载的同一本漫画前，请先暂停或取消其任务。
 5. Windows 完整解压 ZIP 后运行 JMBatch.exe；Android 覆盖安装 APK，保留设置、队列和收藏。Android 卸载应用可能删除应用目录中的图片，请事先备份。
 
-Android 1.1.5 安装包下载
-GitHub：https://github.com/norskhelo/jmbatch/releases/download/release-android-1.1.5/JMBatch-1.1.5-Android.apk
-国内镜像 1：https://ghfast.top/https://github.com/norskhelo/jmbatch/releases/download/release-android-1.1.5/JMBatch-1.1.5-Android.apk
-国内镜像 2：https://gh-proxy.com/https://github.com/norskhelo/jmbatch/releases/download/release-android-1.1.5/JMBatch-1.1.5-Android.apk
-SHA-256：https://github.com/norskhelo/jmbatch/releases/download/release-android-1.1.5/SHA256-release-android-1.1.5.txt
+Android 1.1.6 安装包下载
+GitHub：https://github.com/norskhelo/jmbatch/releases/download/release-1.1.6-1.1.6/JMBatch-1.1.6-Android.apk
+国内镜像 1：https://ghfast.top/https://github.com/norskhelo/jmbatch/releases/download/release-1.1.6-1.1.6/JMBatch-1.1.6-Android.apk
+国内镜像 2：https://gh-proxy.com/https://github.com/norskhelo/jmbatch/releases/download/release-1.1.6-1.1.6/JMBatch-1.1.6-Android.apk
+SHA-256：https://github.com/norskhelo/jmbatch/releases/download/release-1.1.6-1.1.6/SHA256-release-1.1.6-1.1.6.txt
 发布列表：https://github.com/norskhelo/jmbatch/releases
 镜像转发 GitHub 附件，无需单独上传；可用性随缓存和网络变化。应用内更新仓库为 norskhelo/jmbatch。
 

@@ -83,7 +83,7 @@ def sort_menu(view):
         if view.busy:return
         view.sort_descending = mode == view.sort_mode and not getattr(view, 'sort_descending', False)
         view.sort_mode=mode
-        if mode in ('time', 'pages', 'chapters'):
+        if mode in ('time', 'pages', 'chapters', 'reading'):
             view.reset_viewport = True
         if mode == 'time':
             def load():
@@ -95,7 +95,7 @@ def sort_menu(view):
                 return facts
             view.run(load,lambda facts:(setattr(view,'sort_facts',facts),view.render()))
         else:view.render()
-    for label,value in [('名称','name'),('时间','time'),('总页数','pages'),('章节数','chapters'),('序号','number')]:
+    for label,value in [('名称','name'),('时间','time'),('总页数','pages'),('章节数','chapters'),('序号','number'),('阅读顺序','reading')]:
         if value == view.sort_mode:
             label += '  ↓' if getattr(view, 'sort_descending', False) else '  ↑'
         menu.add_command(label=label,command=lambda m=value:choose(m))
@@ -112,6 +112,26 @@ def number_key(value):
 
 def sorted_items(view,items):
     from name_sort import name_key
+    def group(pair):
+        item = pair[1]
+        return 0 if item.get('format') == 'collection' else 1 if item.get('favorite') else 2
+
+    reverse_order = getattr(view, 'sort_descending', False)
+    if view.sort_mode == 'reading':
+        from reading_r84 import reading_keys
+        books = [item['title'] for _, item in items if item.get('format') != 'collection']
+        folder = getattr(view, 'collection', '')
+        members = books if folder else None
+        if folder and any((getattr(view, 'filter', None) or ())[:2]):
+            members = (item['title'] for _,item in view.library.browse('',False,folder))
+        keys = reading_keys(books, collection_titles=members)
+        def reading(pair):
+            item = pair[1]
+            if item.get('format') == 'collection':
+                return ((name_key(item['title']),),)
+            return keys[item['title']]
+        return sorted(sorted(items, key=reading, reverse=reverse_order), key=group)
+
     field = {'chapters': 'chapter_count', 'pages': 'page_count'}.get(view.sort_mode)
     facts = ({key: item.get(field, -1) for key, item in view.library.entries.items()}
              if field else dict(view.sort_facts))
@@ -123,11 +143,6 @@ def sorted_items(view,items):
                 value=max(0,facts.get(key,0))
                 folders[folder]=max(folders[folder],value) if view.sort_mode=='time' else folders[folder]+value
         facts.update(folders)
-    reverse_order = getattr(view, 'sort_descending', False)
-    def group(pair):
-        item = pair[1]
-        return 0 if item.get('format') == 'collection' else 1 if item.get('favorite') else 2
-
     # Stable passes reverse only the active field, never the category order or title tie-breaker.
     by_name = view.sort_mode == 'name'
     ordered = sorted(items, key=lambda pair: name_key(pair[1]['title'], numeric=by_name),

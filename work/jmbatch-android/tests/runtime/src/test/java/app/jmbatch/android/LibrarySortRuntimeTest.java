@@ -78,7 +78,7 @@ public class LibrarySortRuntimeTest {
         try {
             for(int repeat=0;repeat<2;repeat++) {
                 ((Button)field(screen,"sortButton")).performClick();PopupMenu popup=ShadowPopupMenu.getLatestPopupMenu();
-                assertEquals(5,popup.getMenu().size());assertEquals(repeat==0?"序号":"序号  ↑",popup.getMenu().getItem(4).getTitle().toString());
+                assertEquals(6,popup.getMenu().size());assertEquals(repeat==0?"序号":"序号  ↑",popup.getMenu().getItem(4).getTitle().toString());
                 shadowOf(popup).getOnMenuItemClickListener().onMenuItemClick(popup.getMenu().getItem(4));popup.dismiss();
                 assertEquals("number",field(screen,"sort"));assertFalse((Boolean)field(screen,"loading"));
                 @SuppressWarnings("unchecked") List<LibraryStore.Entry> entries=(List<LibraryStore.Entry>)field(screen,"entries");
@@ -88,7 +88,7 @@ public class LibrarySortRuntimeTest {
     }
 
     @Test @Config(qualifiers="w320dp-h640dp-mdpi") @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    public void numberMenuFitsAndRendersAllFiveChoices()throws Exception {
+    public void sortMenuFitsAndRendersAllSixChoices()throws Exception {
         controller=Robolectric.buildActivity(Activity.class);Activity activity=controller.get();activity.setTheme(android.R.style.Theme_Material_Light_NoActionBar);controller.setup().visible();
         screen=new LibraryScreen(activity,Store.get(activity));screen.show();settle();
         ((Button)field(screen,"sortButton")).performClick();shadowOf(Looper.getMainLooper()).idle();
@@ -96,8 +96,8 @@ public class LibrarySortRuntimeTest {
         Method getPopup=helper.getClass().getMethod("getPopup");getPopup.setAccessible(true);Object nativePopup=getPopup.invoke(helper);
         Method getList=nativePopup.getClass().getMethod("getListView");getList.setAccessible(true);ListView list=(ListView)getList.invoke(nativePopup);
         View decor=list.getRootView();shadowOf(Looper.getMainLooper()).idle();
-        assertEquals(5,list.getCount());assertEquals(5,list.getChildCount());
-        View last=list.getChildAt(4);assertTrue(last.getBottom()<=list.getHeight());
+        assertEquals(6,list.getCount());assertEquals(6,list.getChildCount());
+        View last=list.getChildAt(5);assertTrue(last.getBottom()<=list.getHeight());
         assertTrue(decor.getWidth()<=activity.getResources().getDisplayMetrics().widthPixels);
         assertTrue(decor.getHeight()>0);
         android.graphics.Bitmap image=android.graphics.Bitmap.createBitmap(decor.getWidth(),decor.getHeight(),android.graphics.Bitmap.Config.ARGB_8888);
@@ -105,6 +105,231 @@ public class LibrarySortRuntimeTest {
         File directory=new File(System.getProperty("jm.test.classes"),"number-sort-preview");directory.mkdirs();
         try(FileOutputStream out=new FileOutputStream(new File(directory,"menu-"+android.os.Build.VERSION.SDK_INT+".png"))){image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out);}
         finally{image.recycle();popup.dismiss();}
+    }
+    @Test public void readingR84SortsVerifiedVolumesAndKeepsCatalogWorksSeparate()throws Exception {
+        checkReading("[月光] 奇妙之旅 vol. Ⅱ", "[月光] 奇妙之旅 vol. Ⅳ");
+        checkReading("[山峰] Night Walk 2", "[山峰] Night Walk 3.5 | 夜晚步行 3.5 (Sky)",
+                     "[山峰] Night Walk 4 (Sky)", "[山峰] Night Walk 6 (Sky)");
+        checkReading("[旅途] 云端漫步 第2夜", "[旅途] 云端漫步 第5夜");
+        String one="发布社——3號《水色天空①》", two="发布社——《水色天空③》", other="发布社——20號《春日音符①》";
+        Map<String,ReadingOrder.Key> keys=new ReadingR84().rank(Arrays.asList(two,other,one),null);
+        assertNotNull(keys.get(one).series);
+        assertEquals(keys.get(one).base,keys.get(two).base);
+        assertNull(keys.get(other).series);
+        assertTrue(keys.get(one).compareTo(keys.get(two))<0);
+        List<LibraryStore.Entry> books=new ArrayList<>();
+        for(String t:new String[]{two,one,other})
+            books.add(new LibraryStore.Entry(t,t,"local:"+t,"","","images",t.equals(other)));
+        assertEquals(Arrays.asList(other,one,two),titles(LibrarySort.sorted(context,books,"reading",false)));
+        assertEquals(Arrays.asList(other,two,one),titles(LibrarySort.sorted(context,books,"reading",true)));
+    }
+
+    private void checkReading(String... expected) {
+        List<String> reversed=new ArrayList<>(Arrays.asList(expected));Collections.reverse(reversed);
+        List<String> source=new ArrayList<>(reversed);
+        Comparator<String> byTitle=ReadingOrder.comparator(source);
+        source.sort(byTitle);
+        assertEquals(Arrays.asList(expected),source);
+        source.sort(byTitle.reversed());
+        assertEquals(reversed,source);
+    }
+    @Test public void readingOrderContinuationsAndCredits() {
+        checkReading("[林] 港口。", "异译 [林] 港口。续");
+        checkReading("[A个人无修] [画社 (林)] 晨光。", "再临 [画社 (林)] 晨光（再来）。");
+        checkReading("[林(pixiv:12345)] 湖畔", "译名 [画社 (林)] 湖畔2～远行编～", "[画社 (林)] 湖畔～独立故事～【漫画版】");
+        checkReading("[林] 雨天 前戏编", "[林] 雨天 闲话 -春-", "译名[附注] [制作组] [社团 (林)] 雨天 闲话集");
+        checkReading("[林] 白昼", "[林] 白昼 第1季", "[林] 白昼 第2季");
+    }
+    @Test public void readingOrderNumberedEpiloguesAndRanges() {
+        checkReading("旅途第4话", "【大更新】旅途第5话：路上", "旅途第6话", "旅途后日谈：清晨", "旅途第后日谈2：雪",
+            "新年——旅途第完结后日谈第三话（原作）", "旅途第完结后日谈第四话-冬日", "旅途番外");
+        checkReading("[林] 星海第1话", "[林] 星海第1-4话", "[林] 星海。1-10 (原作)", "[林] 星海第2话",
+            "[林] 星海 file05-06", "[林] 星海 第7话");
+        checkReading("[林] 星海 第1卷", "[林] 星海 第1卷 第2话", "[林] 星海 第1卷 第3话", "[林] 星海 第2卷");
+    }
+    @Test public void readingOrderNestedArcsAndEditions() {
+        checkReading("[林] 北方小镇的生活", "[林] 北方小镇的生活 第1-10话", "[林] 北方小镇的生活 ―小夏 前编― [カラー化]",
+            "[林] 北方小镇的生活 ―小夏 后编―", "[林] 北方小镇的生话 -小夏 终编-", "[林] 北方小镇的生活 后日谈",
+            "[林] 北方小镇的生活 Side Story -学园-", "[林] 北方小镇的生话 (整合版本)");
+        checkReading("[林] 星海", "[林] 星海 -东港 2 前编-", "[林] 星海 -东港 2 后编-", "[林] 星海 -西港 1-",
+            "[林] 星海合集");
+        checkReading("[林] 星海", "[林] 星海 游记 ―山间编―", "[林] 其他 & 星海 画集：游记2",
+            "[林] 星海 游记 3 sidestory 岛上", "[林] 星海总集篇");
+        checkReading("[林] 初雪 ～春天编～", "[林] 初雪～冬日编～");
+    }
+    @Test public void readingOrderSeasonsWithBilingualAlias() {
+        checkReading("[林] JK旅途 Season1", "[林] JK旅途 Season2", "JK旅途 Season2 追加更新(9P)+S2发布预告",
+            "JK旅途 Season3 山村4 [林] 旅途S3：小镇编④", "[林] 旅途S3：小镇编⑤");
+        checkReading("[林] 星海 S1", "[林] 星海 S1E2", "[林] 星海 S1 追加", "[林] 星海 Season 2",
+            "[林] 星海 Season 2 预告");
+    }
+    @Test public void readingOrderLeavesAmbiguousSeriesAlone() {
+        for (List<String> pair:Arrays.asList(
+                Arrays.asList("[甲] 旅途 Season2","[乙] 旅途 Season2","旅途 Season2 追加"),
+                Arrays.asList("[林] 北方小镇的生活 -小夏 前编-","[张] 北方小镇的生话 -小夏 后编-"),
+                Arrays.asList("[林] 北方小镇的生活 -小夏 前编-","[林] 北方小镇的生话 -小雪 后编-"),
+                Arrays.asList("[林] 北方小镇的生活 -小夏 前编-","[林] 北方小镇的生话 -小夏 前编-"),
+                Arrays.asList("星海1","星海 2020-2021","星海1～3","星海 继续","星海 长久持续"))) {
+            List<String> natural=new ArrayList<>(pair);
+            natural.sort((a,b)->NameSort.compare(NameSort.key(a),NameSort.key(b)));
+            pair.sort(ReadingOrder.comparator(pair));
+            assertEquals(natural,pair);
+        }
+    }
+    @Test public void readingOrderUsesOriginalTitlesAndInlineSubtitles() {
+        checkReading("[CE家族社](例大祭14) [画社 (林)] 月夜 (东方Project)",
+            "译名2 [画社 (林)] 月夜2 春天 (东方Project) [中国翻译]",
+            "别名3[画社(林)] 月夜3 夏天 (东方Project)", "[画社 (林)] 月夜4 秋天 (东方Project)");
+        checkReading("译名甲 [汉化组] [林] 小路", "另一个译名 ―后篇― [林] 小路2");
+        checkReading("[画社 (林)] 星海～回家～", "[汉化组][画社 (林)] 星海～回家～2 [禁漫去码]",
+            "别名3[甲汉化组] [画社 (林)] 星海～回家～3", "[画社 (林)] 星海～回家～3 后编");
+        checkReading("[汉化组] [林] 雨天...", "[汉化组]  [林] 雨天…2 [DL版]");
+        checkReading("[林] 远方～东海～", "[林] 远方2～东海～");
+        checkReading("第一版[林] 星海 VOL.1", "别名[林] 星海 VOL. 2｜", "[林] 星海第3卷");
+        checkReading("[林] 白昼", "[林] 白昼［第二章］～春～", "又名 [林] 白昼#3 (COMIC A 2025年8月号)");
+        checkReading("旅程第2话：甲【注释】(原作)", "旅程第10话：乙【补记】(原作)", "旅程最终话");
+    }
+    @Test public void readingOrderIgnoresMagazineIssuesAndIncludedChapters() {
+        checkReading("[林] 天空 -sky- Ch.1 (COMIC TEST #09)", "[林] 天空 -sky- Ch.2 (COMIC TEST #14)",
+            "[林][天空 -sky- 第4话]", "[林][天空 -sky- 第5话(附第6话生肉)]",
+            "[林][天空 -sky- 第6话]", "[林][天空 -sky- 第7话]", "[林][天空 4Pリーフレット]");
+    }
+    @Test public void readingOrderRecognizesChangingSignatureAndClippedDuplicate() {
+        checkReading("[画社 (Z小林)] 远航", "(C82) [画社 (Z小林)] 远航2[CE家族社]",
+            "[画社(Z小林)][远航3]", "小林)] 远航3", "[画社 (A)] 远航4",
+            "[画社 (A)] 远航5", "[画社 (Z小林)] 远航6", "[画社 (Z小林)] 花-远航6番外编-");
+        checkReading("[画社 (Z小林)] 远航2", "[画社 (Z小林)] 远航3", "小林)] 远航3",
+            "[画社 (Z小林)] 远航4", "小林)] 远航9");
+    }
+    @Test public void readingOrderRequiresContinuityAndCommonCircle() {
+        checkReading("[乙社 (A)] 星海3", "[乙社 (A)] 星海4", "[甲社 (Z)] 星海1", "[甲社 (Z)] 星海2");
+        checkReading("[甲社 (A)] 星海2", "[甲社 (A)] 星海3", "[甲社 (Z)] 星海1", "[甲社 (Z)] 星海2");
+        checkReading("[甲社 (A)] 星海5", "[甲社 (A)] 星海6", "[甲社 (Z)] 星海1", "[甲社 (Z)] 星海2");
+    }
+    @Test public void readingOrderGroupsUnnumberedBooksAndChapters() {
+        checkReading("abc","abc第2话","abc 3");
+        checkReading("[松] 星海13 (オリジナル)","[松] 归途-星海13番外编- [中国翻译]","[松] 星海14 (オリジナル)");
+        checkReading("星海 第1卷","星海 第2卷","星海 番外","星海 总集篇 第1卷","星海 总集篇 第2卷");
+        checkReading("[甲漢化組] 天空序章〜起点〜","天空2～前編～","[乙汉化] 天空2～後編～","天空第3话～远方～ [DL版]");
+        checkReading("abc 序章","abc","abc第1话","abc第2话 前编","abc第2话 后编","abc 3","abc 第四话","abc 5","abc10","abc 最终话","abc 后日谈","abc 番外");
+        checkReading("前編","中篇","后编");
+        checkReading("甲 前编","甲 后编","乙（上）","乙（中）","乙（下）");
+        checkReading("序章","第1卷 序章","第1卷 第2话","第1卷 终章","第2卷 序章","第2卷 第3话","第2卷 第3话 番外","第2卷 第4话","终章");
+        checkReading("ABC prologue","abc１","abc 2.5","abc 第十一话","abc Epilogue","abc 番外 第2话","abc 番外10");
+        checkReading("序章：启程","第1话：初见","[汉化] 第２話 前編","第2話（中篇）","第2话：後編","第3话 [中文]","最終回","後記","特別篇");
+        checkReading("[A] 星海序章","[A] 星海2前编","[A] 星海2后编","[A] 星海3","[A] 星海终章","[B] 星海序章","[B] 星海终章");
+    }
+    @Test public void readingOrderInfersOnlyDistinctSubtitleAfterThreeDifferentChapters() {
+        String first="[小林] 星海",second="[画室 (小林)] 星海2～归 航～",
+            copy="[甲汉化组] [画室 (小林)] 星海2～归航～ (原作)",third="[小林] 星海3〜归航！〜",
+            fourth="[小林] 星海４～归航～ [DL版]",extra="[小林] 星海 岛上的一天 [中国翻译]";
+        checkReading(first,second,copy,third,fourth,"[小林] 星海终章","[小林] 星海后日谈",extra,
+            "[小林] 星海特典","[小林] 星海总集篇");
+        checkReading(first,extra,second,copy,third);
+        checkReading(first,extra,second,copy,third,"[小林] 星海4～春日～");
+        checkReading(first,extra,second,copy,third,"[小林] 星海4");
+        checkReading(first,"[小林] 星海 归航！",second,copy,third,fourth);
+    }
+    @Test public void readingOrderCompilationsAreLastWithinTheirOwnSeries() {
+        for(String suffix:new String[]{"总集篇","总集编 [买动漫] [全彩]","總集篇 (オリジナル)",
+                "総集編（フルカラー）","合集","合订本","合本版"}) {
+            checkReading("a第2话","a第2话番外","a第3话","a终章","a后日谈","[AI Generated] a番外：旅途",
+                "a特典","a"+suffix,"b第1话","b合集");
+        }
+        checkReading("星海1","星海3","星海外传","星海总集篇2","星海总集篇10");
+    }
+    @Test public void readingOrderDefaultLibraryFindsSeriesBeforeAuthorFallback() {
+        checkReading("[A] 星海1","[A] 星海2","[A] 星海特典","[A] 星海系列总集篇","[A] 月光1","[A] 月光2");
+        checkReading("[A] 星海1","[A] 星海2","[A] 星海归航总集篇","[A] 月光1","[A] 月光2");
+        checkReading("[A] 星海东京1","[A] 星海东京2","[A] 星海京都1","[A] 星海京都2","[A] 月光1","[A] 月光2",
+            "[A] 星海总集篇","[B] 出发1","[B] 出发2");
+        checkReading("[A] a1","[A] a2","[A] b1","[A] b2","[A] 0作品总集篇","[B] a1","[B] a2");
+        checkReading("[A] 星海1","[A] 星海2","星海总集篇","[B] 星空1","[B] 星空2");
+        checkReading("[A] 星海1","[A] 星海2","[B] 星海1","[B] 星海2","星海总集篇");
+        checkReading("[A] 星海总集篇","[B] 星海1","[B] 星海2","无关作品","Z");
+    }
+    @Test public void readingOrderCompilationUsesWholeNamedCollection()throws Exception {
+        String total="[画社 (林)] A作品总集編";
+        String folder=library.createCollection("作品");
+        for(String t:new String[]{total,"[林] 月光1","[林] 月光2","[林] 月光番外"})book(t,false,1,folder);
+        library.importFound(comics);
+        List<LibraryStore.Entry> visible=library.browse("",false,folder);
+        assertEquals(Arrays.asList("[林] 月光1","[林] 月光2","[林] 月光番外",total),
+            titles(LibrarySort.sorted(context,visible,"reading")));
+        assertEquals(total,LibrarySort.sorted(context,visible,"reading",true).get(0).title);
+        for(String t:new String[]{"[张] 其他","未署名"}) {
+            List<LibraryStore.Entry> all=new ArrayList<>(visible);
+            all.add(book(t,false,1,folder));
+            assertEquals(total,LibrarySort.sorted(context,visible,"reading",false,all).get(0).title);
+        }
+        List<String> expected=Arrays.asList("[林] a1","[林] a2","[林] a总集篇","[林] b1","[林] b2",total);
+        List<String> source=new ArrayList<>(expected);
+        Collections.reverse(source);
+        source.sort(ReadingOrder.comparator(source,source));
+        assertEquals(expected,source);
+    }
+    @Test public void readingOrderKeepsUnrelatedNames() {
+        List<String> names=new ArrayList<>(Arrays.asList("海上","海","序章的秘密","雨中","在路上","雨","weekend","夏","夏99999999999999999999","夏100000000000000000000","安阿","鞍阿",""));
+        names.addAll(Arrays.asList("[甲] 星海2～春～","[乙] 星海3～夏～","[甲] 星海传4～秋～",
+            "[甲] 星海 其他作品","[甲] 星海1～3","[甲] 星海2～春～ [DL版]"));
+        List<String> natural=new ArrayList<>(names);
+        natural.sort((a,b)->NameSort.compare(NameSort.key(a),NameSort.key(b)));
+        names.sort(ReadingOrder.comparator(names));
+        assertEquals(natural,names);
+    }
+    @Test public void readingOrderInCollectionHandlesCreditsSubtitlesAndTwoEditions()throws Exception {
+        String folder=library.createCollection("测试集");
+        String[] sample={
+            "[甲汉化组] [画室 (小林)] 星海4～夏日～",
+            "[A个人汉化] [画室 (小林)] 星海2 ～春天～",
+            "[A个人汉化](同人志) [画室 (小林)] 星海３〜初夏！〜",
+            "[丙汉化] [画室 (小林)] 星海5～秋天～ [中国翻译] [DL版]",
+            "[画室 (小林)] 星海6～冬天～ [DL版]",
+            "[画室 (小林)] 星海2～春天～ (原作)",
+            "[小林] 星海 另一个故事 [中国翻译]"
+        };
+        for(String t:sample)book(t,false,1,folder);
+        assertEquals(7,library.importFound(comics));
+        List<String> natural=titles(LibrarySort.sorted(context,comics,"name"));
+        List<String> up=Arrays.asList(sample[6],sample[1],sample[5],sample[2],sample[0],sample[3],sample[4]);
+        List<String> down=new ArrayList<>(up);Collections.reverse(down);
+        assertNotEquals(natural,up);
+        controller=Robolectric.buildActivity(Activity.class);Activity activity=controller.get();
+        activity.setTheme(android.R.style.Theme_Material_Light_NoActionBar);controller.setup();
+        screen=new LibraryScreen(activity,Store.get(activity));screen.show();settle();
+        AdapterView<?> list=(AdapterView<?>)field(screen,"list");
+        assertTrue(list.performItemClick(new View(activity),0,0));settle();
+        assertEquals(folder,field(screen,"collection"));
+        for(int i=0;i<3;i++) {
+            ((Button)field(screen,"sortButton")).performClick();
+            PopupMenu popup=ShadowPopupMenu.getLatestPopupMenu();
+            shadowOf(popup).getOnMenuItemClickListener().onMenuItemClick(popup.getMenu().getItem(i==2?0:5));
+            popup.dismiss();settle();
+            @SuppressWarnings("unchecked") List<LibraryStore.Entry> entries=(List<LibraryStore.Entry>)field(screen,"entries");
+            assertEquals(i==0?up:i==1?down:natural,titles(entries));
+        }
+    }
+    @Test public void readingOrderMenuReversesOnlyWithinGroupsAndSwitchesBack()throws Exception {
+        library.createCollection("夹10");library.createCollection("夹2");
+        book("星 后编",true,1,"");book("星 前编",true,1,"");
+        for(String t:new String[]{"abc 3","abc第2话","abc"})book(t,false,1,"");
+        library.importFound(comics);
+        controller=Robolectric.buildActivity(Activity.class);Activity activity=controller.get();
+        activity.setTheme(android.R.style.Theme_Material_Light_NoActionBar);controller.setup();
+        screen=new LibraryScreen(activity,Store.get(activity));screen.show();settle();
+        List<String> up=Arrays.asList("夹2","夹10","星 前编","星 后编","abc","abc第2话","abc 3");
+        List<String> down=Arrays.asList("夹10","夹2","星 后编","星 前编","abc 3","abc第2话","abc");
+        List<String> natural=Arrays.asList("夹2","夹10","星 后编","星 前编","abc","abc 3","abc第2话");
+        int i=0;
+        for(String text:new String[]{"阅读顺序","阅读顺序  ↑","阅读顺序  ↓","名称"}) {
+            ((Button)field(screen,"sortButton")).performClick();
+            PopupMenu popup=ShadowPopupMenu.getLatestPopupMenu();
+            android.view.MenuItem choice=popup.getMenu().getItem(i==3?0:5);
+            assertEquals(text,choice.getTitle().toString());
+            shadowOf(popup).getOnMenuItemClickListener().onMenuItemClick(choice);popup.dismiss();settle();
+            @SuppressWarnings("unchecked") List<LibraryStore.Entry> entries=(List<LibraryStore.Entry>)field(screen,"entries");
+            assertEquals(i==3?natural:i==1?down:up,titles(entries));i++;
+        }
     }
     @Test public void pinyinComparesEveryCharacterAndPreservesSyllableBoundaries() {
         List<String> names=new ArrayList<>(Arrays.asList("安中白","白安","安中阿","安波","安","安阿"));
@@ -161,7 +386,7 @@ public class LibrarySortRuntimeTest {
         book("安白",false,1,"");book("安阿",false,1,"");
         book("白安",true,1,"");book("安阿",true,1,"");library.importFound(comics);
         List<LibraryStore.Entry> source=library.browse("",false,"");
-        for(String mode:new String[]{"name","pages","time","chapters"})
+        for(String mode:new String[]{"name","reading","pages","time","chapters"})
             assertEquals(mode,Arrays.asList("安阿","白安","安阿","白安","安阿","安白"),titles(LibrarySort.sorted(context,source,mode)));
     }
     @Test public void allModesSortEveryGroupAndAllFolderMembers()throws Exception {
